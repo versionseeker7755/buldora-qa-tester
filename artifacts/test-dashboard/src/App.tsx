@@ -9,6 +9,7 @@ import CreateSuite from "@/pages/CreateSuite";
 import RunsList from "@/pages/RunsList";
 import RunDetail from "@/pages/RunDetail";
 import StressRunDetail from "@/pages/StressRunDetail";
+import Specialized from "@/pages/Specialized";
 import NotFound from "@/pages/not-found";
 
 const queryClient = new QueryClient({
@@ -30,6 +31,7 @@ function Router() {
         <Route path="/runs" component={RunsList} />
         <Route path="/runs/:id" component={RunDetail} />
         <Route path="/stress/:id" component={StressRunDetail} />
+        <Route path="/specialized" component={Specialized} />
         <Route component={NotFound} />
       </Switch>
     </Layout>

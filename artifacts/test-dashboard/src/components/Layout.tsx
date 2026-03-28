@@ -1,11 +1,12 @@
 import { Link, useLocation } from "wouter";
-import { LayoutDashboard, Beaker, History, Zap } from "lucide-react";
+import { LayoutDashboard, Beaker, History, Zap, FlaskConical } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/suites", label: "Test Suites", icon: Beaker },
   { href: "/runs", label: "Test Runs", icon: History },
+  { href: "/specialized", label: "Specialized Testing", icon: FlaskConical },
 ];
 
 export function Layout({ children }: { children: React.ReactNode }) {
