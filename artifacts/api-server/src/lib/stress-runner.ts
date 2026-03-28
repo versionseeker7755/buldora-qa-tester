@@ -1,24 +1,8 @@
-import { chromium } from "playwright";
-import { spawn, execSync, type ChildProcess } from "node:child_process";
 import { db } from "@workspace/db";
 import { stressRunsTable } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
 import { logger } from "./logger";
-
-function startXvfb(display: number): Promise<ChildProcess> {
-  return new Promise((resolve, reject) => {
-    const proc = spawn("Xvfb", [`:${display}`, "-screen", "0", "1920x1080x24", "-ac", "+extension", "GLX"], {
-      detached: false,
-      stdio: "ignore",
-    });
-    proc.on("error", (err) => reject(err));
-    setTimeout(() => resolve(proc), 800);
-  });
-}
-
-function stopXvfb(proc: ChildProcess): void {
-  try { proc.kill("SIGTERM"); } catch { /* ignore */ }
-}
+import { launchBrowser, stopXvfb } from "./browser-launch";
 
 type ContextResult = {
   contextId: number;
@@ -41,27 +25,10 @@ export async function executeStressRun(stressRunId: number): Promise<void> {
   }).where(eq(stressRunsTable.id, stressRunId));
 
   const displayNum = 150 + (stressRunId % 50);
-  const displayEnv = `:${displayNum}`;
-
-  let systemChromiumPath: string | undefined;
-  try {
-    systemChromiumPath = execSync("which chromium", { encoding: "utf8" }).trim();
-  } catch { /* fall back to Playwright bundled */ }
-
-  let xvfbProc: ChildProcess | null = null;
-  let browser;
+  const { browser, xvfbProc, headless } = await launchBrowser(displayNum, `stress-${stressRunId}`);
+  logger.info({ stressRunId, headless, concurrency, targetUrl }, "Browser launched for stress run");
 
   try {
-    xvfbProc = await startXvfb(displayNum);
-    logger.info({ stressRunId, display: displayEnv }, "Xvfb started for stress run");
-
-    browser = await chromium.launch({
-      headless: false,
-      executablePath: systemChromiumPath,
-      args: ["--no-sandbox", "--disable-setuid-sandbox"],
-      env: { ...process.env, DISPLAY: displayEnv },
-    });
-
     logger.info({ stressRunId, concurrency, targetUrl }, "Launching concurrent browser contexts");
 
     // Spin up all contexts in parallel — simulates concurrent users

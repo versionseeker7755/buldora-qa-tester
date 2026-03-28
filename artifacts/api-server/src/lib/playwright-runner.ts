@@ -1,5 +1,3 @@
-import { chromium } from "playwright";
-import { spawn, execSync, type ChildProcess } from "node:child_process";
 import { db } from "@workspace/db";
 import {
   testRunsTable,
@@ -9,28 +7,7 @@ import {
 } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
 import { logger } from "./logger";
-
-function startXvfb(display: number): Promise<ChildProcess> {
-  return new Promise((resolve, reject) => {
-    const proc = spawn("Xvfb", [`:${display}`, "-screen", "0", "1920x1080x24", "-ac", "+extension", "GLX"], {
-      detached: false,
-      stdio: "ignore",
-    });
-
-    proc.on("error", (err) => reject(err));
-
-    // Give Xvfb a moment to start before resolving
-    setTimeout(() => resolve(proc), 800);
-  });
-}
-
-function stopXvfb(proc: ChildProcess): void {
-  try {
-    proc.kill("SIGTERM");
-  } catch {
-    // ignore
-  }
-}
+import { launchBrowser, stopXvfb } from "./browser-launch";
 
 export async function executeTestRun(runId: number, suiteId: number): Promise<void> {
   const startTime = Date.now();
@@ -53,36 +30,11 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
   let passedCount = 0;
   let failedCount = 0;
 
-  // Pick a unique display number based on runId to avoid collisions
   const displayNum = 99 + (runId % 100);
-  const displayEnv = `:${displayNum}`;
-
-  let xvfbProc: ChildProcess | null = null;
-  let browser;
-
-  // Resolve system Chromium path (properly linked on NixOS with all deps)
-  let systemChromiumPath: string | undefined;
-  try {
-    systemChromiumPath = execSync("which chromium", { encoding: "utf8" }).trim();
-  } catch {
-    logger.warn({ runId }, "System chromium not found, falling back to Playwright's bundled binary");
-  }
+  const { browser, xvfbProc, headless } = await launchBrowser(displayNum, `run-${runId}`);
+  logger.info({ runId, headless }, "Browser launched");
 
   try {
-    // Start virtual display
-    xvfbProc = await startXvfb(displayNum);
-    logger.info({ runId, display: displayEnv }, "Xvfb started");
-
-    browser = await chromium.launch({
-      headless: false,
-      executablePath: systemChromiumPath,
-      args: ["--no-sandbox", "--disable-setuid-sandbox"],
-      env: {
-        ...process.env,
-        DISPLAY: displayEnv,
-      },
-    });
-
     const context = await browser.newContext({
       ignoreHTTPSErrors: true,
       viewport: { width: 1280, height: 720 },
@@ -122,6 +74,7 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
 
           } else if (lower.startsWith("click ")) {
             const selector = line.replace(/^click /i, "").trim();
+            await page.waitForSelector(selector, { timeout: 8000, state: "visible" });
             await page.click(selector, { timeout: 8000 });
             logs += `Clicked: ${selector}\n`;
 
@@ -141,8 +94,7 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
 
           } else if (lower.startsWith("assert visible ")) {
             const selector = line.replace(/^assert visible /i, "").trim();
-            const el = await page.$(selector);
-            if (!el) throw new Error(`Element not visible: ${selector}`);
+            await page.waitForSelector(selector, { timeout: 8000, state: "visible" });
             logs += `Asserted visible: ${selector}\n`;
 
           } else if (lower.startsWith("assert text ") && lower.includes(" contains ")) {
