@@ -114,12 +114,16 @@ export default function CreateSuite() {
                       className="font-medium bg-transparent border-b-2 border-transparent hover:border-border focus:border-primary rounded-none px-0 h-8 shadow-none ring-0"
                     />
                     <div>
-                      <label className="text-xs font-medium text-muted-foreground mb-1 block">Test Steps (Playwright hints)</label>
+                      <label className="text-xs font-medium text-muted-foreground mb-1 block">Test Steps — one per line</label>
                       <Textarea 
                         {...register(`testCases.${index}.steps` as const, { required: true })} 
-                        placeholder="- Navigate to /login&#10;- Fill email input&#10;- Click submit&#10;- Expect redirect to /dashboard"
-                        className="font-mono text-xs min-h-[100px] resize-y"
+                        placeholder={"Navigate to https://buldorainvest.com\nWait 2000ms\nAssert visible body\nAssert title contains Buldora\nCrawl links"}
+                        className="font-mono text-xs min-h-[120px] resize-y"
                       />
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Always use the full URL (e.g. <span className="font-mono text-foreground">https://buldorainvest.com/investors</span>) — never localhost.
+                        Available steps: <span className="font-mono text-foreground">Navigate to</span>, <span className="font-mono text-foreground">Click</span>, <span className="font-mono text-foreground">Assert visible</span>, <span className="font-mono text-foreground">Assert title contains</span>, <span className="font-mono text-foreground">Assert url contains</span>, <span className="font-mono text-foreground">Crawl links</span>, <span className="font-mono text-foreground">Screenshot</span>, <span className="font-mono text-foreground">Wait Nms</span>
+                      </p>
                     </div>
                   </div>
                 </CardContent>
