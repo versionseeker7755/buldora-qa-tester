@@ -278,7 +278,7 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
     if (browser) await browser.close();
     if (xvfbProc) {
       stopXvfb(xvfbProc);
-      logger.info({ runId, display: displayEnv }, "Xvfb stopped");
+      logger.info({ runId }, "Xvfb stopped");
     }
   }
 

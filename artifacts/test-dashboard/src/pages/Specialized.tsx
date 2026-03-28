@@ -6,7 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { motion } from "framer-motion";
 import {
   FlaskConical, Lock, Home, Handshake, Rocket, Globe,
-  Search, Swords, Zap, Spider, Camera, Terminal, Activity, ScanSearch,
+  Search, Swords, Zap, Bug, Camera, Terminal, Activity, ScanSearch,
   ChevronRight, Info,
 } from "lucide-react";
 
@@ -50,7 +50,7 @@ const LAYER_META: Record<Layer, { label: string; subtitle: string; color: string
 const ICON_MAP: Record<string, React.ElementType> = {
   "🔐": Lock, "📋": FlaskConical, "🏠": Home, "🏢": FlaskConical, "🏪": FlaskConical,
   "🤝": Handshake, "🚀": Rocket, "💼": FlaskConical, "🌐": Globe, "🌍": Globe,
-  "🔍": Search, "⚔️": Swords, "⚡": Zap, "🕷️": Spider,
+  "🔍": Search, "⚔️": Swords, "⚡": Zap, "🕷️": Bug,
   "📸": Camera, "🔴": Terminal, "📡": Activity, "🔎": ScanSearch,
 };
 
