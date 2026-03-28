@@ -1,0 +1,20 @@
+packages:
+  "framer-motion": "Animations and page transitions for a premium feel"
+  "date-fns": "Date formatting for test runs"
+  "recharts": "Dashboard analytics charts"
+  "clsx": "Classname utilities"
+  "tailwind-merge": "Tailwind class merging"
+  "react-hook-form": "Form state management for complex test suite creation"
+  "@hookform/resolvers": "Zod validation for forms"
+
+images:
+  - path: "artifacts/test-dashboard/public/images/logo-icon.png"
+    description: "A minimal, geometric, high-tech logo icon in neon blue and indigo, dark background, suitable for a developer tool dashboard"
+    aspect_ratio: "1:1"
+  - path: "artifacts/test-dashboard/public/images/dashboard-bg.png"
+    description: "A very subtle, dark, technical grid pattern with soft blue atmospheric glowing lights at the edges, 8k resolution"
+    aspect_ratio: "16:9"
+
+notes:
+  - Using generated Orval hooks from @workspace/api-client-react
+  - Polling implementation on test runs when status is pending or running

@@ -2,7 +2,7 @@
 
 ## Overview
 
-pnpm workspace monorepo using TypeScript. Each package manages its own dependencies.
+pnpm workspace monorepo using TypeScript. This is a **Playwright testing ground for buldorainvest.com** — a full-stack dashboard for creating, managing, and executing end-to-end tests against buldorainvest.com pages.
 
 ## Stack
 

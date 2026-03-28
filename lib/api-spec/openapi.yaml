@@ -1,15 +1,18 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: BuldoraInvest Test Dashboard API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: test-runs
+    description: Playwright test run management
+  - name: test-suites
+    description: Test suite management
 paths:
   /healthz:
     get:
@@ -24,6 +27,129 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /test-suites:
+    get:
+      operationId: listTestSuites
+      tags: [test-suites]
+      summary: List all test suites
+      responses:
+        "200":
+          description: List of test suites
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TestSuite"
+    post:
+      operationId: createTestSuite
+      tags: [test-suites]
+      summary: Create a test suite
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTestSuiteRequest"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TestSuite"
+  /test-suites/{id}:
+    get:
+      operationId: getTestSuite
+      tags: [test-suites]
+      summary: Get a test suite
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Test suite
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TestSuite"
+    delete:
+      operationId: deleteTestSuite
+      tags: [test-suites]
+      summary: Delete a test suite
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+  /test-suites/{id}/run:
+    post:
+      operationId: runTestSuite
+      tags: [test-suites]
+      summary: Trigger a test suite run
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "202":
+          description: Run triggered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TestRun"
+  /test-runs:
+    get:
+      operationId: listTestRuns
+      tags: [test-runs]
+      summary: List all test runs
+      parameters:
+        - name: suiteId
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: List of test runs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TestRun"
+  /test-runs/{id}:
+    get:
+      operationId: getTestRun
+      tags: [test-runs]
+      summary: Get a test run with results
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Test run with results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TestRunDetail"
 components:
   schemas:
     HealthStatus:
@@ -33,4 +159,166 @@ components:
           type: string
       required:
         - status
-
+    TestSuite:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        targetUrl:
+          type: string
+        testCases:
+          type: array
+          items:
+            $ref: "#/components/schemas/TestCase"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - name
+        - targetUrl
+        - testCases
+        - createdAt
+        - updatedAt
+    CreateTestSuiteRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        targetUrl:
+          type: string
+        testCases:
+          type: array
+          items:
+            $ref: "#/components/schemas/TestCaseInput"
+      required:
+        - name
+        - targetUrl
+        - testCases
+    TestCase:
+      type: object
+      properties:
+        id:
+          type: integer
+        suiteId:
+          type: integer
+        name:
+          type: string
+        steps:
+          type: string
+        order:
+          type: integer
+      required:
+        - id
+        - suiteId
+        - name
+        - steps
+        - order
+    TestCaseInput:
+      type: object
+      properties:
+        name:
+          type: string
+        steps:
+          type: string
+        order:
+          type: integer
+      required:
+        - name
+        - steps
+        - order
+    TestRun:
+      type: object
+      properties:
+        id:
+          type: integer
+        suiteId:
+          type: integer
+        suiteName:
+          type: string
+        status:
+          type: string
+          enum: [pending, running, passed, failed, error]
+        passedCount:
+          type: integer
+        failedCount:
+          type: integer
+        totalCount:
+          type: integer
+        durationMs:
+          type: integer
+          nullable: true
+        startedAt:
+          type: string
+          format: date-time
+          nullable: true
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - suiteId
+        - suiteName
+        - status
+        - passedCount
+        - failedCount
+        - totalCount
+        - createdAt
+    TestRunDetail:
+      allOf:
+        - $ref: "#/components/schemas/TestRun"
+        - type: object
+          properties:
+            results:
+              type: array
+              items:
+                $ref: "#/components/schemas/TestCaseResult"
+          required:
+            - results
+    TestCaseResult:
+      type: object
+      properties:
+        id:
+          type: integer
+        runId:
+          type: integer
+        testCaseId:
+          type: integer
+        testCaseName:
+          type: string
+        status:
+          type: string
+          enum: [passed, failed, skipped, error]
+        durationMs:
+          type: integer
+          nullable: true
+        errorMessage:
+          type: string
+          nullable: true
+        screenshotPath:
+          type: string
+          nullable: true
+        logs:
+          type: string
+          nullable: true
+      required:
+        - id
+        - runId
+        - testCaseId
+        - testCaseName
+        - status
