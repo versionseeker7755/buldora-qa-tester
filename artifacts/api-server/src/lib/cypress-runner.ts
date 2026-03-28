@@ -2,7 +2,11 @@ import { db } from "@workspace/db";
 import { deterministicRunsTable, deterministicResultsTable } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
 import pino from "pino";
+import { mkdirSync } from "fs";
 import { launchBrowser, stopXvfb } from "./browser-launch";
+
+const SCREENSHOT_DIR = "/tmp/deterministic-screenshots";
+mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
 const logger = pino({ name: "cypress-runner" });
 
@@ -389,31 +393,94 @@ export async function runCypressTests(runId: number, category: string): Promise<
   let failedCount = 0;
 
   try {
-    const launched = await launchBrowser(runId + 200);
+    const launched = await launchBrowser(runId + 200, "cypress-runner");
     xvfbProc = launched.xvfbProc;
     browser = launched.browser;
 
     for (const test of tests) {
       const testStart = Date.now();
+
+      // If the browser has been disconnected (crashed), re-launch before next test
+      if (!browser.isConnected()) {
+        logger.warn({ runId }, "Browser disconnected — re-launching for next test");
+        try { await browser.close(); } catch { /* already dead */ }
+        const relaunched = await launchBrowser(runId + 200, "cypress-runner-recovery");
+        browser = relaunched.browser;
+      }
+
       const context = await browser.newContext({
         ignoreHTTPSErrors: true,
         viewport: { width: 1280, height: 720 },
       });
       const page = await context.newPage();
 
+      // ── Capture harness ─────────────────────────────────────────────────
+      const jsErrors: { message: string; stack?: string }[] = [];
+      const consoleLogs: { type: string; text: string }[] = [];
+      const responses: { url: string; status: number }[] = [];
+
+      page.on("pageerror", (err) => {
+        jsErrors.push({ message: err.message, stack: err.stack });
+        logger.warn({ runId, test: test.name, msg: err.message }, "Page JS error");
+      });
+
+      page.on("console", (msg) => {
+        consoleLogs.push({ type: msg.type(), text: msg.text() });
+      });
+
+      page.on("response", (resp) => {
+        const url = resp.url();
+        if (url.includes("buldorainvest.com") && !url.match(/\.(png|jpg|gif|svg|woff|css|ico)/)) {
+          responses.push({ url, status: resp.status() });
+        }
+      });
+      // ────────────────────────────────────────────────────────────────────
+
+      let screenshotPath: string | null = null;
+      let currentUrl = BASE;
+
       try {
         const result = await test.run(page);
+        currentUrl = page.url();
         const status = result.ok ? "passed" : "failed";
         if (result.ok) passedCount++;
         else failedCount++;
 
+        // Screenshot on every failure
+        if (!result.ok) {
+          screenshotPath = `${SCREENSHOT_DIR}/${Date.now()}.png`;
+          await page.screenshot({ path: screenshotPath, fullPage: false }).catch((e) => {
+            logger.warn({ runId, err: e?.message }, "Screenshot failed");
+            screenshotPath = null;
+          });
+        }
+
         const durationMs = Date.now() - testStart;
+        const errorResponses = responses.filter((r) => r.status >= 400);
+        const lastResponse = responses.at(-1);
+
+        // Build enriched log string
+        let enrichedLogs = result.logs ?? "";
+        if (jsErrors.length > 0) {
+          enrichedLogs += `\nJS Errors (${jsErrors.length}):\n` + jsErrors.map((e) => `  ${e.message}`).join("\n");
+        }
+        if (errorResponses.length > 0) {
+          enrichedLogs += `\nFailed Responses:\n` + errorResponses.map((r) => `  ${r.status} ${r.url}`).join("\n");
+        }
+        if (screenshotPath) {
+          enrichedLogs += `\nScreenshot: ${screenshotPath}`;
+        }
 
         logResult(test.name, status === "passed" ? "pass" : "fail", {
           runId,
           runner: "cypress",
           assertion: test.assertion,
           durationMs,
+          url: currentUrl,
+          ...(lastResponse ? { responseCode: lastResponse.status } : {}),
+          ...(errorResponses.length > 0 ? { failedResponses: errorResponses } : {}),
+          ...(jsErrors.length > 0 ? { jsErrors: jsErrors.map((e) => e.message) } : {}),
+          ...(screenshotPath ? { screenshotPath } : {}),
           ...(result.logs ? { logs: result.logs } : {}),
           ...(result.error ? { error: result.error } : {}),
         });
@@ -425,22 +492,44 @@ export async function runCypressTests(runId: number, category: string): Promise<
           status,
           durationMs,
           errorMessage: result.error ?? null,
-          logs: result.logs || null,
+          logs: enrichedLogs || null,
+          screenshotPath,
+          url: currentUrl,
+          responseCode: lastResponse?.status ?? null,
+          jsErrors: jsErrors.length > 0 ? (jsErrors as any) : null,
+          consoleLogs: consoleLogs.length > 0 ? (consoleLogs as any) : null,
           completedAt: new Date(),
         });
 
-        logger.info({ runId, test: test.name, status, durationMs }, "Cypress test complete");
+        logger.info({ runId, test: test.name, status, durationMs, url: currentUrl, jsErrors: jsErrors.length, responses: responses.length, screenshotPath }, "Cypress test complete");
+
       } catch (err: any) {
         const durationMs = Date.now() - testStart;
         failedCount++;
+
+        // Always screenshot on uncaught exception
+        try {
+          currentUrl = page.url();
+          screenshotPath = `${SCREENSHOT_DIR}/${Date.now()}.png`;
+          await page.screenshot({ path: screenshotPath, fullPage: false });
+        } catch {
+          screenshotPath = null;
+        }
 
         logResult(test.name, "fail", {
           runId,
           runner: "cypress",
           assertion: test.assertion,
           durationMs,
+          url: currentUrl,
           error: err?.message ?? String(err),
+          ...(jsErrors.length > 0 ? { jsErrors: jsErrors.map((e) => e.message) } : {}),
+          ...(screenshotPath ? { screenshotPath } : {}),
         });
+
+        let errorLogs = err?.message ?? String(err);
+        if (jsErrors.length > 0) errorLogs += `\nJS Errors:\n` + jsErrors.map((e) => `  ${e.message}`).join("\n");
+        if (screenshotPath) errorLogs += `\nScreenshot: ${screenshotPath}`;
 
         await db.insert(deterministicResultsTable).values({
           runId,
@@ -449,10 +538,16 @@ export async function runCypressTests(runId: number, category: string): Promise<
           status: "failed",
           durationMs,
           errorMessage: err?.message ?? String(err),
-          logs: null,
+          logs: errorLogs,
+          screenshotPath,
+          url: currentUrl,
+          responseCode: responses.at(-1)?.status ?? null,
+          jsErrors: jsErrors.length > 0 ? (jsErrors as any) : null,
+          consoleLogs: consoleLogs.length > 0 ? (consoleLogs as any) : null,
           completedAt: new Date(),
         });
-        logger.error({ runId, test: test.name, err: err?.message }, "Cypress test threw");
+
+        logger.error({ runId, test: test.name, err: err?.message, url: currentUrl, screenshotPath }, "Cypress test threw");
       } finally {
         await page.close().catch(() => {});
         await context.close().catch(() => {});

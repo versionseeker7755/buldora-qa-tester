@@ -9,7 +9,7 @@ import { formatDuration } from "@/lib/utils";
 import {
   FlaskConical, CheckCircle2, XCircle, Clock, ChevronDown, ChevronRight,
   Play, AlertTriangle, Navigation, MousePointerClick, Shuffle,
-  Code2, Globe, RotateCcw, Loader2,
+  Code2, Globe, RotateCcw, Loader2, Link2, Image, MonitorX, Wifi,
 } from "lucide-react";
 import {
   useDeterministicRuns,
@@ -167,6 +167,148 @@ function RunHistoryRow({
   );
 }
 
+const BASE_API = import.meta.env.BASE_URL.replace(/\/$/, "");
+
+function screenshotUrl(path: string | null): string | null {
+  if (!path) return null;
+  const filename = path.split("/").at(-1);
+  if (!filename) return null;
+  return `${BASE_API}/api/deterministic-screenshots/${filename}`;
+}
+
+function TestResultRow({ result }: { result: import("@/hooks/use-deterministic").DeterministicResult }) {
+  const [expanded, setExpanded] = useState(false);
+  const hasMeta = !!(result.errorMessage || result.logs || result.jsErrors?.length || result.screenshotPath || result.url);
+  const imgUrl = screenshotUrl(result.screenshotPath);
+
+  return (
+    <div className="border-b border-border/40 last:border-0">
+      <button
+        className="w-full px-4 py-2.5 text-left hover:bg-white/[0.02] transition-colors"
+        onClick={() => hasMeta && setExpanded((v) => !v)}
+      >
+        <div className="flex items-start gap-2">
+          <StatusIcon status={result.status} size="sm" />
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-medium text-foreground">{result.testName}</span>
+              {result.durationMs != null && (
+                <span className="text-[10px] text-muted-foreground">{result.durationMs}ms</span>
+              )}
+              {result.url && (
+                <span className="text-[10px] text-muted-foreground/60 font-mono truncate max-w-[180px]">
+                  {result.url.replace("https://buldorainvest.com", "")}
+                </span>
+              )}
+              {result.responseCode != null && (
+                <span className={`text-[10px] font-mono px-1 rounded ${result.responseCode >= 400 ? "bg-red-950/60 text-red-400" : "bg-green-950/60 text-green-400"}`}>
+                  {result.responseCode}
+                </span>
+              )}
+              {result.jsErrors && result.jsErrors.length > 0 && (
+                <span className="flex items-center gap-0.5 text-[10px] text-red-400">
+                  <MonitorX className="w-3 h-3" />{result.jsErrors.length} JS err
+                </span>
+              )}
+              {result.screenshotPath && (
+                <span className="flex items-center gap-0.5 text-[10px] text-blue-400">
+                  <Image className="w-3 h-3" />shot
+                </span>
+              )}
+            </div>
+            {result.assertion && (
+              <p className="text-[10px] font-mono text-muted-foreground/60 mt-0.5 truncate">{result.assertion}</p>
+            )}
+          </div>
+          {hasMeta && (
+            <ChevronDown className={`w-3.5 h-3.5 text-muted-foreground shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} />
+          )}
+        </div>
+      </button>
+
+      <AnimatePresence>
+        {expanded && hasMeta && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            className="overflow-hidden"
+          >
+            <div className="px-4 pb-3 space-y-2.5 bg-[#020202]">
+
+              {/* URL + response code */}
+              {result.url && (
+                <div className="flex items-center gap-2 text-[11px]">
+                  <Link2 className="w-3 h-3 text-muted-foreground shrink-0" />
+                  <span className="font-mono text-muted-foreground break-all">{result.url}</span>
+                  {result.responseCode != null && (
+                    <span className={`ml-1 px-1.5 py-0.5 rounded font-mono text-[10px] shrink-0 ${result.responseCode >= 400 ? "bg-red-950 text-red-400" : "bg-green-950 text-green-400"}`}>
+                      HTTP {result.responseCode}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {/* Error message */}
+              {result.errorMessage && (
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-red-500/70 mb-1 font-semibold">Error</p>
+                  <pre className="text-[11px] font-mono text-red-400 whitespace-pre-wrap break-all bg-red-950/20 rounded p-2">{result.errorMessage}</pre>
+                </div>
+              )}
+
+              {/* JS errors */}
+              {result.jsErrors && result.jsErrors.length > 0 && (
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-red-400/70 mb-1 font-semibold flex items-center gap-1">
+                    <MonitorX className="w-3 h-3" /> JS Errors ({result.jsErrors.length})
+                  </p>
+                  <div className="space-y-1">
+                    {result.jsErrors.map((e, i) => (
+                      <div key={i} className="bg-red-950/20 rounded p-2">
+                        <p className="text-[11px] font-mono text-red-400 break-all">{e.message}</p>
+                        {e.stack && (
+                          <pre className="text-[9px] font-mono text-red-900 mt-1 whitespace-pre-wrap">{e.stack.slice(0, 300)}</pre>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Execution logs */}
+              {result.logs && (
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground/60 mb-1 font-semibold">Logs</p>
+                  <pre className="text-[11px] font-mono text-muted-foreground whitespace-pre-wrap break-all">{result.logs}</pre>
+                </div>
+              )}
+
+              {/* Screenshot */}
+              {imgUrl && (
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-blue-400/70 mb-1.5 font-semibold flex items-center gap-1">
+                    <Image className="w-3 h-3" /> Screenshot at failure
+                  </p>
+                  <a href={imgUrl} target="_blank" rel="noopener noreferrer" className="block">
+                    <img
+                      src={imgUrl}
+                      alt="Screenshot at failure"
+                      className="rounded border border-border/50 max-w-full max-h-52 object-contain hover:opacity-90 transition-opacity"
+                      onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+                    />
+                  </a>
+                </div>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 function RunResultDetail({ runId }: { runId: number }) {
   const { data, isLoading } = useDeterministicRunDetail(runId);
 
@@ -204,30 +346,9 @@ function RunResultDetail({ runId }: { runId: number }) {
           </div>
         )}
 
-        <div className="divide-y divide-border/50">
+        <div>
           {data.results.map((result) => (
-            <div key={result.id} className="px-4 py-2.5">
-              <div className="flex items-start gap-2">
-                <StatusIcon status={result.status} size="sm" />
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-medium text-foreground">{result.testName}</span>
-                    {result.durationMs != null && (
-                      <span className="text-[10px] text-muted-foreground">{result.durationMs}ms</span>
-                    )}
-                  </div>
-                  {result.assertion && (
-                    <p className="text-[10px] font-mono text-muted-foreground/70 mt-0.5 truncate">{result.assertion}</p>
-                  )}
-                  {result.logs && (
-                    <p className="text-[10px] text-muted-foreground mt-1">{result.logs}</p>
-                  )}
-                  {result.errorMessage && (
-                    <p className="text-[10px] text-destructive mt-1 font-mono break-all">{result.errorMessage}</p>
-                  )}
-                </div>
-              </div>
-            </div>
+            <TestResultRow key={result.id} result={result} />
           ))}
         </div>
 

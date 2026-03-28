@@ -2,16 +2,17 @@ import { chromium, type Browser } from "playwright";
 import { spawn, execSync, type ChildProcess } from "node:child_process";
 import { logger } from "./logger";
 
-// Stability flags that help in containerised / low-resource environments
+// Stability flags that help in containerised / low-resource environments.
+// NOTE: --single-process is intentionally omitted — it causes Chromium to die
+// when the first page context is closed, preventing multi-test runs.
 const CHROME_ARGS = [
   "--no-sandbox",
   "--disable-setuid-sandbox",
-  "--disable-dev-shm-usage",   // prevents /dev/shm crashes in containers
+  "--disable-dev-shm-usage",
   "--disable-gpu",
   "--disable-software-rasterizer",
   "--no-first-run",
   "--no-zygote",
-  "--single-process",
 ];
 
 function resolveChromiumPath(): string | undefined {

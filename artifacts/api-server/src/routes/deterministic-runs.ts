@@ -1,9 +1,12 @@
 import { Router, type IRouter } from "express";
+import { createReadStream, existsSync } from "fs";
 import { db } from "@workspace/db";
 import { deterministicRunsTable, deterministicResultsTable } from "@workspace/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { runJestTests } from "../lib/jest-runner";
 import { runCypressTests } from "../lib/cypress-runner";
+
+const SCREENSHOT_DIR = "/tmp/deterministic-screenshots";
 
 const router: IRouter = Router();
 
@@ -55,6 +58,16 @@ router.get("/deterministic-runs/:id", async (req, res) => {
     .where(eq(deterministicResultsTable.runId, id));
 
   res.json({ ...run, results });
+});
+
+router.get("/deterministic-screenshots/:filename", (req, res) => {
+  const { filename } = req.params;
+  if (!/^\d+\.png$/.test(filename)) return res.status(400).json({ error: "Invalid filename" });
+  const filePath = `${SCREENSHOT_DIR}/${filename}`;
+  if (!existsSync(filePath)) return res.status(404).json({ error: "Screenshot not found" });
+  res.setHeader("Content-Type", "image/png");
+  res.setHeader("Cache-Control", "public, max-age=86400");
+  createReadStream(filePath).pipe(res);
 });
 
 router.post("/deterministic-runs", async (req, res) => {

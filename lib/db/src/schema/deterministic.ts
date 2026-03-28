@@ -1,4 +1,4 @@
-import { pgTable, text, serial, integer, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, integer, timestamp, jsonb } from "drizzle-orm/pg-core";
 
 export const deterministicRunsTable = pgTable("deterministic_runs", {
   id: serial("id").primaryKey(),
@@ -26,6 +26,11 @@ export const deterministicResultsTable = pgTable("deterministic_results", {
   durationMs: integer("duration_ms"),
   errorMessage: text("error_message"),
   logs: text("logs"),
+  screenshotPath: text("screenshot_path"),
+  url: text("url"),
+  responseCode: integer("response_code"),
+  jsErrors: jsonb("js_errors"),
+  consoleLogs: jsonb("console_logs"),
   completedAt: timestamp("completed_at"),
 });
 

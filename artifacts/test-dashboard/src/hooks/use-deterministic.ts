@@ -38,6 +38,11 @@ export type DeterministicResult = {
   durationMs: number | null;
   errorMessage: string | null;
   logs: string | null;
+  screenshotPath: string | null;
+  url: string | null;
+  responseCode: number | null;
+  jsErrors: { message: string; stack?: string }[] | null;
+  consoleLogs: { type: string; text: string }[] | null;
   completedAt: string | null;
 };
 
