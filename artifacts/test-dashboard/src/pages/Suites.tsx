@@ -1,17 +1,23 @@
+import { useState } from "react";
 import { useSuites, useDeleteSuite, useTriggerSuiteRun } from "@/hooks/use-test-suites";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Link, useLocation } from "wouter";
-import { Play, Plus, Trash2, Globe, FileCode } from "lucide-react";
+import { Play, Plus, Trash2, Globe, FileCode, Zap } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { motion } from "framer-motion";
+import { useToast } from "@/hooks/use-toast";
+
+const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 export default function Suites() {
   const { data: suites, isLoading } = useSuites();
   const deleteSuite = useDeleteSuite();
   const triggerRun = useTriggerSuiteRun();
   const [, setLocation] = useLocation();
+  const { toast } = useToast();
+  const [stressPending, setStressPending] = useState<Record<number, boolean>>({});
 
   const handleRun = (e: React.MouseEvent, id: number) => {
     e.preventDefault();
@@ -26,6 +32,26 @@ export default function Suites() {
     e.preventDefault();
     if (confirm("Are you sure you want to delete this suite?")) {
       deleteSuite.mutate({ id });
+    }
+  };
+
+  const handleStressTest = async (e: React.MouseEvent, suiteId: number, concurrency = 20) => {
+    e.preventDefault();
+    setStressPending((p) => ({ ...p, [suiteId]: true }));
+    try {
+      const res = await fetch(`${BASE}/api/test-suites/${suiteId}/stress`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ concurrency }),
+      });
+      const run = await res.json();
+      if (!res.ok) throw new Error(run.error || "Failed to start stress test");
+      toast({ title: "Stress Test Started", description: `${concurrency} concurrent users launched against target URL.` });
+      setLocation(`/stress/${run.id}`);
+    } catch (err: any) {
+      toast({ variant: "destructive", title: "Failed to start stress test", description: err.message });
+    } finally {
+      setStressPending((p) => ({ ...p, [suiteId]: false }));
     }
   };
 
@@ -102,6 +128,18 @@ export default function Suites() {
                       >
                         <Trash2 className="w-4 h-4 text-destructive" />
                       </Button>
+
+                      <Button
+                        variant="outline"
+                        onClick={(e) => handleStressTest(e, suite.id, 20)}
+                        disabled={stressPending[suite.id]}
+                        className="border-yellow-500/40 text-yellow-400 hover:bg-yellow-500/10 hover:border-yellow-500/70"
+                        title="Launch 20 concurrent users against target URL simultaneously"
+                      >
+                        <Zap className="w-4 h-4 mr-2" />
+                        {stressPending[suite.id] ? "Starting…" : "Stress Test"}
+                      </Button>
+
                       <Button 
                         onClick={(e) => handleRun(e, suite.id)}
                         disabled={triggerRun.isPending}
