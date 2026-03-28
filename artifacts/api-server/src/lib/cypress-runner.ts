@@ -5,6 +5,16 @@ import pino from "pino";
 import { launchBrowser, stopXvfb } from "./browser-launch";
 
 const logger = pino({ name: "cypress-runner" });
+
+function logResult(testName: string, status: "pass" | "fail", details: Record<string, unknown> = {}) {
+  console.log(JSON.stringify({
+    test: testName,
+    status,
+    timestamp: Date.now(),
+    ...details,
+  }));
+}
+
 const BASE = "https://buldorainvest.com";
 
 type CypressTest = {
@@ -397,26 +407,47 @@ export async function runCypressTests(runId: number, category: string): Promise<
         if (result.ok) passedCount++;
         else failedCount++;
 
+        const durationMs = Date.now() - testStart;
+
+        logResult(test.name, status === "passed" ? "pass" : "fail", {
+          runId,
+          runner: "cypress",
+          assertion: test.assertion,
+          durationMs,
+          ...(result.logs ? { logs: result.logs } : {}),
+          ...(result.error ? { error: result.error } : {}),
+        });
+
         await db.insert(deterministicResultsTable).values({
           runId,
           testName: test.name,
           assertion: test.assertion,
           status,
-          durationMs: Date.now() - testStart,
+          durationMs,
           errorMessage: result.error ?? null,
           logs: result.logs || null,
           completedAt: new Date(),
         });
 
-        logger.info({ runId, test: test.name, status, durationMs: Date.now() - testStart }, "Cypress test complete");
+        logger.info({ runId, test: test.name, status, durationMs }, "Cypress test complete");
       } catch (err: any) {
+        const durationMs = Date.now() - testStart;
         failedCount++;
+
+        logResult(test.name, "fail", {
+          runId,
+          runner: "cypress",
+          assertion: test.assertion,
+          durationMs,
+          error: err?.message ?? String(err),
+        });
+
         await db.insert(deterministicResultsTable).values({
           runId,
           testName: test.name,
           assertion: test.assertion,
           status: "failed",
-          durationMs: Date.now() - testStart,
+          durationMs,
           errorMessage: err?.message ?? String(err),
           logs: null,
           completedAt: new Date(),

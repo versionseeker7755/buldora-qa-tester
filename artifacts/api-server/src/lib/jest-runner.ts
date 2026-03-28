@@ -5,6 +5,15 @@ import pino from "pino";
 
 const logger = pino({ name: "jest-runner" });
 
+function logResult(testName: string, status: "pass" | "fail", details: Record<string, unknown> = {}) {
+  console.log(JSON.stringify({
+    test: testName,
+    status,
+    timestamp: Date.now(),
+    ...details,
+  }));
+}
+
 const BASE = "https://buldorainvest.com";
 const TIMEOUT_MS = 10_000;
 
@@ -390,26 +399,47 @@ export async function runJestTests(runId: number, category: string): Promise<voi
       if (result.ok) passedCount++;
       else failedCount++;
 
+      const durationMs = Date.now() - testStart;
+
+      logResult(test.name, status === "passed" ? "pass" : "fail", {
+        runId,
+        runner: "jest",
+        assertion: test.assertion,
+        durationMs,
+        ...(result.logs ? { logs: result.logs } : {}),
+        ...(result.error ? { error: result.error } : {}),
+      });
+
       await db.insert(deterministicResultsTable).values({
         runId,
         testName: test.name,
         assertion: test.assertion,
         status,
-        durationMs: Date.now() - testStart,
+        durationMs,
         errorMessage: result.error ?? null,
         logs: result.logs || null,
         completedAt: new Date(),
       });
 
-      logger.info({ runId, test: test.name, status, durationMs: Date.now() - testStart }, "Jest test complete");
+      logger.info({ runId, test: test.name, status, durationMs }, "Jest test complete");
     } catch (err: any) {
+      const durationMs = Date.now() - testStart;
       failedCount++;
+
+      logResult(test.name, "fail", {
+        runId,
+        runner: "jest",
+        assertion: test.assertion,
+        durationMs,
+        error: err?.message ?? String(err),
+      });
+
       await db.insert(deterministicResultsTable).values({
         runId,
         testName: test.name,
         assertion: test.assertion,
         status: "failed",
-        durationMs: Date.now() - testStart,
+        durationMs,
         errorMessage: err?.message ?? String(err),
         logs: null,
         completedAt: new Date(),
