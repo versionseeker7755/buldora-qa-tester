@@ -20,3 +20,4 @@
 export * from "./test-suites";
 export * from "./stress-runs";
 export * from "./deterministic";
+export * from "./intelligence";

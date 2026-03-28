@@ -5,6 +5,7 @@ import testRunsRouter from "./test-runs";
 import stressRunsRouter from "./stress-runs";
 import specializedRunsRouter from "./specialized-runs";
 import deterministicRunsRouter from "./deterministic-runs";
+import intelligenceRunsRouter from "./intelligence-runs";
 
 const router: IRouter = Router();
 
@@ -14,5 +15,6 @@ router.use(testRunsRouter);
 router.use(stressRunsRouter);
 router.use(specializedRunsRouter);
 router.use(deterministicRunsRouter);
+router.use(intelligenceRunsRouter);
 
 export default router;

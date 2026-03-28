@@ -11,6 +11,7 @@ import RunDetail from "@/pages/RunDetail";
 import StressRunDetail from "@/pages/StressRunDetail";
 import Specialized from "@/pages/Specialized";
 import Deterministic from "@/pages/Deterministic";
+import Intelligence from "@/pages/Intelligence";
 import NotFound from "@/pages/not-found";
 
 const queryClient = new QueryClient({
@@ -34,6 +35,7 @@ function Router() {
         <Route path="/stress/:id" component={StressRunDetail} />
         <Route path="/specialized" component={Specialized} />
         <Route path="/deterministic" component={Deterministic} />
+        <Route path="/intelligence" component={Intelligence} />
         <Route component={NotFound} />
       </Switch>
     </Layout>

@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { LayoutDashboard, Beaker, History, Zap, FlaskConical, TestTube2 } from "lucide-react";
+import { LayoutDashboard, Beaker, History, Zap, FlaskConical, TestTube2, Brain } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
@@ -8,6 +8,7 @@ const NAV_ITEMS = [
   { href: "/runs", label: "Test Runs", icon: History },
   { href: "/specialized", label: "Specialized Testing", icon: FlaskConical },
   { href: "/deterministic", label: "Deterministic Tests", icon: TestTube2 },
+  { href: "/intelligence", label: "Test Intelligence", icon: Brain },
 ];
 
 export function Layout({ children }: { children: React.ReactNode }) {
