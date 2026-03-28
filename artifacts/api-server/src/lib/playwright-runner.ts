@@ -5,6 +5,7 @@ import {
   testRunsTable,
   testCaseResultsTable,
   testCasesTable,
+  testSuitesTable,
 } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
 import { logger } from "./logger";
@@ -43,6 +44,11 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
     .from(testCasesTable)
     .where(eq(testCasesTable.suiteId, suiteId))
     .orderBy(testCasesTable.order);
+
+  const [suite] = await db.select().from(testSuitesTable).where(eq(testSuitesTable.id, suiteId));
+  const targetUrl = suite?.targetUrl ?? "";
+  // Strip trailing slash for clean URL concatenation
+  const baseUrl = targetUrl.replace(/\/$/, "");
 
   let passedCount = 0;
   let failedCount = 0;
@@ -178,6 +184,49 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
               await page.waitForTimeout(ms);
               logs += `Waited ${ms}ms\n`;
             }
+
+          } else if (lower === "crawl links" || lower === "crawl internal links") {
+            // Collect all <a> hrefs that start with "/" (relative paths)
+            const hrefs = await page.$$eval("a[href]", (anchors) =>
+              anchors
+                .map((a) => (a as HTMLAnchorElement).getAttribute("href") ?? "")
+                .filter((href) => href.startsWith("/"))
+            );
+
+            // Deduplicate
+            const uniqueHrefs = [...new Set(hrefs)];
+            logs += `Crawling ${uniqueHrefs.length} internal link(s) found on page...\n`;
+            logger.info({ runId, testCaseId: testCase.id, count: uniqueHrefs.length }, "Crawling internal links");
+
+            const crawlResults: { href: string; status: "ok" | "failed"; detail: string }[] = [];
+
+            for (const href of uniqueHrefs) {
+              const fullUrl = `${baseUrl}${href}`;
+              try {
+                const response = await page.goto(fullUrl, {
+                  waitUntil: "domcontentloaded",
+                  timeout: 12000,
+                });
+                const statusCode = response?.status() ?? 0;
+                const ok = statusCode >= 200 && statusCode < 400;
+                crawlResults.push({ href, status: ok ? "ok" : "failed", detail: `HTTP ${statusCode}` });
+                logs += `  ${ok ? "✓" : "✗"} ${href}  →  ${statusCode}\n`;
+                logger.debug({ runId, href, statusCode }, `Crawled ${href}`);
+              } catch (e: any) {
+                crawlResults.push({ href, status: "failed", detail: e?.message ?? "timeout/error" });
+                logs += `  ✗ ${href}  →  ${e?.message ?? "error"}\n`;
+                logger.warn({ runId, href, err: e?.message }, `Failed to crawl ${href}`);
+              }
+            }
+
+            const failedLinks = crawlResults.filter((r) => r.status === "failed");
+            if (failedLinks.length > 0) {
+              throw new Error(
+                `${failedLinks.length} of ${uniqueHrefs.length} internal link(s) failed:\n` +
+                  failedLinks.map((r) => `  ${r.href}: ${r.detail}`).join("\n")
+              );
+            }
+            logs += `All ${uniqueHrefs.length} internal links OK\n`;
 
           } else {
             logs += `[SKIP] Unknown step: ${line}\n`;
