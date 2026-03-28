@@ -91,7 +91,15 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
 
       const consoleLogs: string[] = [];
       page.on("console", (msg) => {
-        consoleLogs.push(`[${msg.type()}] ${msg.text()}`);
+        const entry = `[${msg.type()}] ${msg.text()}`;
+        consoleLogs.push(entry);
+        logger.debug({ runId, testCaseId: testCase.id }, `Browser log: ${msg.text()}`);
+      });
+
+      page.on("pageerror", (err) => {
+        const entry = `[pageerror] ${err.message}`;
+        consoleLogs.push(entry);
+        logger.warn({ runId, testCaseId: testCase.id }, `Page error: ${err.message}`);
       });
 
       try {
