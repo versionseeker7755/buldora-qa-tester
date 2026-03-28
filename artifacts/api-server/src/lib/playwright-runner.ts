@@ -26,7 +26,7 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
 
   let browser;
   try {
-    browser = await chromium.launch({ headless: true });
+    browser = await chromium.launch({ headless: false });
     const context = await browser.newContext({
       ignoreHTTPSErrors: true,
     });
