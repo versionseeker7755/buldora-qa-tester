@@ -93,6 +93,11 @@ router.get("/test-runs/:id", async (req, res) => {
       errorMessage: testCaseResultsTable.errorMessage,
       screenshotPath: testCaseResultsTable.screenshotPath,
       logs: testCaseResultsTable.logs,
+      consoleLogs: testCaseResultsTable.consoleLogs,
+      pageErrors: testCaseResultsTable.pageErrors,
+      stepsCompleted: testCaseResultsTable.stepsCompleted,
+      stepsFailed: testCaseResultsTable.stepsFailed,
+      completedAt: testCaseResultsTable.completedAt,
     })
     .from(testCaseResultsTable)
     .innerJoin(testCasesTable, eq(testCaseResultsTable.testCaseId, testCasesTable.id))

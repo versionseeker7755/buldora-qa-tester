@@ -22,6 +22,7 @@ export const testCasesTable = pgTable("test_cases", {
 export const testRunsTable = pgTable("test_runs", {
   id: serial("id").primaryKey(),
   suiteId: integer("suite_id").notNull().references(() => testSuitesTable.id, { onDelete: "cascade" }),
+  suiteName: text("suite_name"),
   status: text("status").notNull().default("pending"),
   passedCount: integer("passed_count").notNull().default(0),
   failedCount: integer("failed_count").notNull().default(0),
@@ -41,6 +42,11 @@ export const testCaseResultsTable = pgTable("test_case_results", {
   errorMessage: text("error_message"),
   screenshotPath: text("screenshot_path"),
   logs: text("logs"),
+  consoleLogs: jsonb("console_logs"),
+  pageErrors: jsonb("page_errors"),
+  stepsCompleted: integer("steps_completed").notNull().default(0),
+  stepsFailed: integer("steps_failed").notNull().default(0),
+  completedAt: timestamp("completed_at"),
 });
 
 export const insertTestSuiteSchema = createInsertSchema(testSuitesTable).omit({ id: true, createdAt: true, updatedAt: true });

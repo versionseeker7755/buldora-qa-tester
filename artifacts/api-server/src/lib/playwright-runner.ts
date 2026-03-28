@@ -45,19 +45,24 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
       let status: "passed" | "failed" | "error" | "skipped" = "passed";
       let errorMessage: string | null = null;
       let logs = "";
+      let screenshotPath: string | null = null;
+      let stepsCompleted = 0;
+      let stepsFailed = 0;
       const page = await context.newPage();
 
-      const consoleLogs: string[] = [];
+      const consoleLogs: { type: string; text: string; timestamp: string }[] = [];
+      const pageErrors: { message: string; stack?: string; timestamp: string }[] = [];
+
       page.on("console", (msg) => {
-        const entry = `[${msg.type()}] ${msg.text()}`;
+        const entry = { type: msg.type(), text: msg.text(), timestamp: new Date().toISOString() };
         consoleLogs.push(entry);
-        logger.debug({ runId, testCaseId: testCase.id }, `Browser log: ${msg.text()}`);
+        logger.debug({ runId, testCaseId: testCase.id, type: msg.type() }, `Browser log: ${msg.text()}`);
       });
 
       page.on("pageerror", (err) => {
-        const entry = `[pageerror] ${err.message}`;
-        consoleLogs.push(entry);
-        logger.warn({ runId, testCaseId: testCase.id }, `Page error: ${err.message}`);
+        const entry = { message: err.message, stack: err.stack, timestamp: new Date().toISOString() };
+        pageErrors.push(entry);
+        logger.warn({ runId, testCaseId: testCase.id, err: err.message }, "Page JS error captured");
       });
 
       try {
@@ -66,6 +71,7 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
 
         for (const line of lines) {
           const lower = line.toLowerCase();
+          const stepStart = Date.now();
 
           if (lower.startsWith("navigate to ") || lower.startsWith("go to ")) {
             const url = line.replace(/^(navigate to |go to )/i, "").trim();
@@ -126,8 +132,8 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
             logs += `Asserted URL contains "${expected}"\n`;
 
           } else if (lower.startsWith("screenshot")) {
-            const screenshotPath = `/tmp/screenshot-run${runId}-case${testCase.id}.png`;
-            await page.screenshot({ path: screenshotPath });
+            screenshotPath = `/tmp/screenshot-run${runId}-case${testCase.id}.png`;
+            await page.screenshot({ path: screenshotPath, fullPage: false });
             logs += `Screenshot saved to ${screenshotPath}\n`;
 
           } else if (lower.startsWith("wait ")) {
@@ -238,19 +244,33 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
           }
         }
 
+        stepsCompleted = lines.length;
         passedCount++;
       } catch (err: any) {
         status = "failed";
         errorMessage = err?.message ?? String(err);
+        stepsFailed = 1;
         failedCount++;
         logger.error({ runId, testCaseId: testCase.id, err: errorMessage }, "Test case failed");
       } finally {
         await page.close();
       }
 
-      if (consoleLogs.length > 0) {
-        logs += `\nConsole:\n${consoleLogs.join("\n")}\n`;
+      const consoleErrors = consoleLogs.filter((e) => e.type === "error" || e.type === "warning");
+      if (consoleErrors.length > 0) {
+        logs += `\nBrowser console errors/warnings: ${consoleErrors.length}\n`;
+        consoleErrors.forEach((e) => { logs += `  [${e.type}] ${e.text}\n`; });
       }
+      if (pageErrors.length > 0) {
+        logs += `\nPage JS errors: ${pageErrors.length}\n`;
+        pageErrors.forEach((e) => { logs += `  ${e.message}\n`; });
+      }
+
+      logger.info(
+        { runId, testCaseId: testCase.id, status, stepsCompleted, stepsFailed,
+          consoleLogs: consoleLogs.length, pageErrors: pageErrors.length, screenshotPath },
+        "Test case result saved to DB"
+      );
 
       await db.insert(testCaseResultsTable).values({
         runId,
@@ -258,7 +278,13 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
         status,
         durationMs: Date.now() - caseStart,
         errorMessage,
+        screenshotPath,
         logs: logs || null,
+        consoleLogs: consoleLogs.length > 0 ? (consoleLogs as any) : null,
+        pageErrors: pageErrors.length > 0 ? (pageErrors as any) : null,
+        stepsCompleted,
+        stepsFailed,
+        completedAt: new Date(),
       });
     }
 

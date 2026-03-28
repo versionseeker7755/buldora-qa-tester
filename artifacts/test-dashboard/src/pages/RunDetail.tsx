@@ -1,10 +1,13 @@
 import { useRunDetail } from "@/hooks/use-test-runs";
 import { useParams, Link } from "wouter";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { StatusBadge } from "@/components/StatusBadge";
 import { formatDuration } from "@/lib/utils";
-import { ArrowLeft, Clock, Calendar, CheckCircle2, XCircle, Terminal, AlertTriangle } from "lucide-react";
+import { ArrowLeft, Clock, Calendar, CheckCircle2, XCircle, Terminal, AlertTriangle, MonitorX, ListChecks } from "lucide-react";
 import { format } from "date-fns";
+
+type ConsoleEntry = { type: string; text: string; timestamp: string };
+type PageError = { message: string; stack?: string; timestamp: string };
 
 export default function RunDetail() {
   const { id } = useParams<{ id: string }>();
@@ -93,50 +96,106 @@ export default function RunDetail() {
       {run.results.length > 0 && (
         <div className="space-y-4">
           <h3 className="text-xl font-bold font-display px-2">Test Cases</h3>
-          {run.results.map((result) => (
-            <Card key={result.id} className={`overflow-hidden border-l-4 ${result.status === 'passed' ? 'border-l-success' : result.status === 'failed' ? 'border-l-destructive' : 'border-l-secondary'}`}>
-              <div className="p-4 flex items-start justify-between bg-card">
-                <div className="flex items-start gap-3">
-                  {result.status === 'passed' ? (
-                    <CheckCircle2 className="w-5 h-5 text-success mt-0.5" />
-                  ) : result.status === 'failed' ? (
-                    <XCircle className="w-5 h-5 text-destructive mt-0.5" />
-                  ) : (
-                    <AlertTriangle className="w-5 h-5 text-muted-foreground mt-0.5" />
-                  )}
-                  <div>
-                    <h4 className="font-semibold text-base">{result.testCaseName}</h4>
-                    <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
-                      <StatusBadge status={result.status} />
-                      <span>{formatDuration(result.durationMs)}</span>
+          {run.results.map((result) => {
+            const consoleLogs = (result.consoleLogs as ConsoleEntry[] | null) ?? [];
+            const pageErrors = (result.pageErrors as PageError[] | null) ?? [];
+            const errorLogs = consoleLogs.filter(e => e.type === "error" || e.type === "warning");
+            return (
+              <Card key={result.id} className={`overflow-hidden border-l-4 ${result.status === 'passed' ? 'border-l-success' : result.status === 'failed' ? 'border-l-destructive' : 'border-l-secondary'}`}>
+                <div className="p-4 flex items-start justify-between bg-card">
+                  <div className="flex items-start gap-3">
+                    {result.status === 'passed' ? (
+                      <CheckCircle2 className="w-5 h-5 text-success mt-0.5 shrink-0" />
+                    ) : result.status === 'failed' ? (
+                      <XCircle className="w-5 h-5 text-destructive mt-0.5 shrink-0" />
+                    ) : (
+                      <AlertTriangle className="w-5 h-5 text-muted-foreground mt-0.5 shrink-0" />
+                    )}
+                    <div>
+                      <h4 className="font-semibold text-base">{result.testCaseName}</h4>
+                      <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-muted-foreground">
+                        <StatusBadge status={result.status} />
+                        <span>{formatDuration(result.durationMs)}</span>
+                        {result.stepsCompleted != null && (
+                          <span className="flex items-center gap-1">
+                            <ListChecks className="w-3 h-3" />
+                            {result.stepsCompleted} step{result.stepsCompleted !== 1 ? "s" : ""} completed
+                          </span>
+                        )}
+                        {pageErrors.length > 0 && (
+                          <span className="flex items-center gap-1 text-destructive">
+                            <MonitorX className="w-3 h-3" />
+                            {pageErrors.length} JS error{pageErrors.length !== 1 ? "s" : ""}
+                          </span>
+                        )}
+                        {errorLogs.length > 0 && (
+                          <span className="flex items-center gap-1 text-yellow-500">
+                            <AlertTriangle className="w-3 h-3" />
+                            {errorLogs.length} console warning{errorLogs.length !== 1 ? "s" : ""}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-              
-              {(result.errorMessage || result.logs) && (
-                <div className="border-t border-border bg-[#050505] p-4 text-sm">
-                  {result.errorMessage && (
-                    <div className="mb-4">
-                      <h5 className="text-destructive font-semibold flex items-center mb-2 text-xs uppercase tracking-wider">
-                        <AlertTriangle className="w-3 h-3 mr-1" /> Error Trace
-                      </h5>
-                      <pre className="terminal-text text-red-400 whitespace-pre-wrap">{result.errorMessage}</pre>
-                    </div>
-                  )}
-                  
-                  {result.logs && (
-                    <div>
-                      <h5 className="text-muted-foreground font-semibold flex items-center mb-2 text-xs uppercase tracking-wider">
-                        <Terminal className="w-3 h-3 mr-1" /> Execution Logs
-                      </h5>
-                      <pre className="terminal-text text-gray-400 whitespace-pre-wrap">{result.logs}</pre>
-                    </div>
-                  )}
-                </div>
-              )}
-            </Card>
-          ))}
+
+                {(result.errorMessage || result.logs || pageErrors.length > 0 || errorLogs.length > 0) && (
+                  <div className="border-t border-border bg-[#050505] p-4 text-sm space-y-4">
+                    {result.errorMessage && (
+                      <div>
+                        <h5 className="text-destructive font-semibold flex items-center mb-2 text-xs uppercase tracking-wider">
+                          <AlertTriangle className="w-3 h-3 mr-1" /> Error Trace
+                        </h5>
+                        <pre className="terminal-text text-red-400 whitespace-pre-wrap">{result.errorMessage}</pre>
+                      </div>
+                    )}
+
+                    {pageErrors.length > 0 && (
+                      <div>
+                        <h5 className="text-red-400 font-semibold flex items-center mb-2 text-xs uppercase tracking-wider">
+                          <MonitorX className="w-3 h-3 mr-1" /> Page JS Errors ({pageErrors.length})
+                        </h5>
+                        <div className="space-y-2">
+                          {pageErrors.map((e, i) => (
+                            <div key={i} className="border border-red-900/40 rounded p-2">
+                              <p className="terminal-text text-red-400">{e.message}</p>
+                              {e.stack && <pre className="terminal-text text-red-900 text-[10px] mt-1 whitespace-pre-wrap">{e.stack}</pre>}
+                              <p className="text-[10px] text-muted-foreground mt-1">{e.timestamp}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {errorLogs.length > 0 && (
+                      <div>
+                        <h5 className="text-yellow-500 font-semibold flex items-center mb-2 text-xs uppercase tracking-wider">
+                          <Terminal className="w-3 h-3 mr-1" /> Console Errors &amp; Warnings ({errorLogs.length})
+                        </h5>
+                        <div className="space-y-1">
+                          {errorLogs.map((e, i) => (
+                            <div key={i} className="flex items-start gap-2 text-xs">
+                              <span className={`font-mono px-1 rounded shrink-0 ${e.type === "error" ? "bg-red-950 text-red-400" : "bg-yellow-950 text-yellow-400"}`}>{e.type}</span>
+                              <span className="terminal-text text-gray-400">{e.text}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {result.logs && (
+                      <div>
+                        <h5 className="text-muted-foreground font-semibold flex items-center mb-2 text-xs uppercase tracking-wider">
+                          <Terminal className="w-3 h-3 mr-1" /> Execution Logs
+                        </h5>
+                        <pre className="terminal-text text-gray-400 whitespace-pre-wrap">{result.logs}</pre>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </Card>
+            );
+          })}
         </div>
       )}
     </div>
