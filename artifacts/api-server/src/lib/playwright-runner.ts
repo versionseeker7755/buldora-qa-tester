@@ -1,4 +1,5 @@
 import { chromium } from "playwright";
+import { spawn, execSync, type ChildProcess } from "node:child_process";
 import { db } from "@workspace/db";
 import {
   testRunsTable,
@@ -7,6 +8,28 @@ import {
 } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
 import { logger } from "./logger";
+
+function startXvfb(display: number): Promise<ChildProcess> {
+  return new Promise((resolve, reject) => {
+    const proc = spawn("Xvfb", [`:${display}`, "-screen", "0", "1920x1080x24", "-ac", "+extension", "GLX"], {
+      detached: false,
+      stdio: "ignore",
+    });
+
+    proc.on("error", (err) => reject(err));
+
+    // Give Xvfb a moment to start before resolving
+    setTimeout(() => resolve(proc), 800);
+  });
+}
+
+function stopXvfb(proc: ChildProcess): void {
+  try {
+    proc.kill("SIGTERM");
+  } catch {
+    // ignore
+  }
+}
 
 export async function executeTestRun(runId: number, suiteId: number): Promise<void> {
   const startTime = Date.now();
@@ -24,11 +47,39 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
   let passedCount = 0;
   let failedCount = 0;
 
+  // Pick a unique display number based on runId to avoid collisions
+  const displayNum = 99 + (runId % 100);
+  const displayEnv = `:${displayNum}`;
+
+  let xvfbProc: ChildProcess | null = null;
   let browser;
+
+  // Resolve system Chromium path (properly linked on NixOS with all deps)
+  let systemChromiumPath: string | undefined;
   try {
-    browser = await chromium.launch({ headless: false });
+    systemChromiumPath = execSync("which chromium", { encoding: "utf8" }).trim();
+  } catch {
+    logger.warn({ runId }, "System chromium not found, falling back to Playwright's bundled binary");
+  }
+
+  try {
+    // Start virtual display
+    xvfbProc = await startXvfb(displayNum);
+    logger.info({ runId, display: displayEnv }, "Xvfb started");
+
+    browser = await chromium.launch({
+      headless: false,
+      executablePath: systemChromiumPath,
+      args: ["--no-sandbox", "--disable-setuid-sandbox"],
+      env: {
+        ...process.env,
+        DISPLAY: displayEnv,
+      },
+    });
+
     const context = await browser.newContext({
       ignoreHTTPSErrors: true,
+      viewport: { width: 1280, height: 720 },
     });
 
     for (const testCase of testCases) {
@@ -109,8 +160,9 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
             logs += `Asserted URL contains "${expected}"\n`;
 
           } else if (lower.startsWith("screenshot")) {
-            await page.screenshot({ path: `/tmp/screenshot-${runId}-${testCase.id}.png` });
-            logs += `Screenshot taken\n`;
+            const screenshotPath = `/tmp/screenshot-run${runId}-case${testCase.id}.png`;
+            await page.screenshot({ path: screenshotPath });
+            logs += `Screenshot saved to ${screenshotPath}\n`;
 
           } else if (lower.startsWith("wait ")) {
             const ms = parseInt(line.replace(/^wait /i, "").replace("ms", "").trim());
@@ -162,6 +214,10 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
     return;
   } finally {
     if (browser) await browser.close();
+    if (xvfbProc) {
+      stopXvfb(xvfbProc);
+      logger.info({ runId, display: displayEnv }, "Xvfb stopped");
+    }
   }
 
   const finalStatus = failedCount === 0 ? "passed" : "failed";
