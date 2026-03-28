@@ -122,7 +122,7 @@ export default function CreateSuite() {
                       />
                       <p className="text-xs text-muted-foreground mt-1">
                         Always use the full URL (e.g. <span className="font-mono text-foreground">https://buldorainvest.com/investors</span>) — never localhost.
-                        Available steps: <span className="font-mono text-foreground">Navigate to</span>, <span className="font-mono text-foreground">Click</span>, <span className="font-mono text-foreground">Assert visible</span>, <span className="font-mono text-foreground">Assert title contains</span>, <span className="font-mono text-foreground">Assert url contains</span>, <span className="font-mono text-foreground">Crawl links</span>, <span className="font-mono text-foreground">Screenshot</span>, <span className="font-mono text-foreground">Wait Nms</span>
+                        Available steps: <span className="font-mono text-foreground">Navigate to</span>, <span className="font-mono text-foreground">Click</span>, <span className="font-mono text-foreground">Assert visible</span>, <span className="font-mono text-foreground">Assert title contains</span>, <span className="font-mono text-foreground">Assert url contains</span>, <span className="font-mono text-foreground">Crawl links</span>, <span className="font-mono text-foreground">Deep crawl</span>, <span className="font-mono text-foreground">Screenshot</span>, <span className="font-mono text-foreground">Wait Nms</span>
                       </p>
                     </div>
                   </div>

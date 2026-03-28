@@ -185,6 +185,59 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
               logs += `Waited ${ms}ms\n`;
             }
 
+          } else if (lower === "deep crawl" || lower === "deep crawl links") {
+            const visited = new Set<string>();
+            const results: { url: string; status: "ok" | "failed"; detail: string }[] = [];
+
+            async function explore(url: string, depth: number): Promise<void> {
+              if (visited.has(url)) return;
+              visited.add(url);
+
+              try {
+                const response = await page.goto(url, {
+                  waitUntil: "domcontentloaded",
+                  timeout: 15000,
+                });
+                const statusCode = response?.status() ?? 0;
+                const ok = statusCode >= 200 && statusCode < 400;
+                results.push({ url, status: ok ? "ok" : "failed", detail: `HTTP ${statusCode}` });
+                logs += `  ${ok ? "✓" : "✗"} [depth ${depth}] ${url}  →  ${statusCode}\n`;
+                logger.debug({ runId, url, statusCode, depth }, "Deep crawl visited");
+
+                if (ok) {
+                  const hrefs = await page.$$eval("a[href]", (anchors) =>
+                    anchors
+                      .map((a) => (a as HTMLAnchorElement).getAttribute("href") ?? "")
+                      .filter((href) => href.startsWith("/"))
+                  );
+                  for (const href of [...new Set(hrefs)]) {
+                    await explore(`${baseUrl}${href}`, depth + 1);
+                  }
+                }
+              } catch (e: any) {
+                results.push({ url, status: "failed", detail: e?.message ?? "error" });
+                logs += `  ✗ [depth ${depth}] ${url}  →  ${e?.message ?? "error"}\n`;
+                logger.warn({ runId, url, err: e?.message, depth }, "Deep crawl failed");
+              }
+            }
+
+            const startUrl = page.url();
+            logs += `Deep crawling from ${startUrl}...\n`;
+            logger.info({ runId, testCaseId: testCase.id, startUrl }, "Starting deep crawl");
+
+            await explore(startUrl, 0);
+
+            const failed = results.filter((r) => r.status === "failed");
+            logs += `\nDeep crawl complete: ${results.length} pages visited, ${failed.length} failed\n`;
+            logger.info({ runId, total: results.length, failed: failed.length }, "Deep crawl complete");
+
+            if (failed.length > 0) {
+              throw new Error(
+                `${failed.length} of ${results.length} page(s) failed during deep crawl:\n` +
+                  failed.map((r) => `  ${r.url}: ${r.detail}`).join("\n")
+              );
+            }
+
           } else if (lower === "crawl links" || lower === "crawl internal links") {
             // Collect all <a> hrefs that start with "/" (relative paths)
             const hrefs = await page.$$eval("a[href]", (anchors) =>
