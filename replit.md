@@ -2,7 +2,15 @@
 
 ## Overview
 
-pnpm workspace monorepo using TypeScript. This is a **Playwright testing ground for buldorainvest.com** — a full-stack dashboard for creating, managing, and executing end-to-end tests against buldorainvest.com pages.
+pnpm workspace monorepo in TypeScript: an agentic QA dashboard for **buldorainvest.com**. It runs Playwright test suites, preset suites, HTTP-level checks, stress runs and an AI explorer (Claude Haiku) against the live site and shows results with logs, console errors and screenshots.
+
+## Safety rules (keep these when changing the app)
+
+- **Read-only by default:** every POST and DELETE route uses the `requireKey` middleware (`artifacts/api-server/src/middlewares/require-key.ts`), which checks the `x-dashboard-key` header against the `DASHBOARD_KEY` secret. GET routes stay public. The dashboard sends the key from its Unlock box (`artifacts/test-dashboard/src/lib/dashboard-key.ts`).
+- **One target:** only `https://buldorainvest.com` (`lib/allowed-target.ts`). Suites, steps, crawls and stress runs reject or skip anything else.
+- **No code execution from AI output:** the AI explorer returns steps in the plain command language that `lib/execute-steps.ts` carries out. Never run model output with `eval`, `new Function` or `vm`.
+- **Limits:** one run at a time and a 10-minute timeout per run (`lib/run-coordinator.ts`), stress concurrency 1–20, AI explorer at most 20 iterations and 5 runs per UTC day. On startup, `lib/run-status.ts` closes out runs left pending or running.
+- `artifacts/mockup-sandbox` is Replit's Canvas (design preview) scaffold, not part of the app.
 
 ## Stack
 
@@ -68,7 +76,7 @@ Database layer using Drizzle ORM with PostgreSQL. Exports a Drizzle client insta
 
 - `src/index.ts` — creates a `Pool` + Drizzle instance, exports schema
 - `src/schema/index.ts` — barrel re-export of all models
-- `src/schema/<modelname>.ts` — table definitions with `drizzle-zod` insert schemas (no models definitions exist right now)
+- `src/schema/<modelname>.ts` — table definitions with `drizzle-zod` insert schemas (test suites and runs, stress runs, deterministic runs, AI explorer runs and memory)
 - `drizzle.config.ts` — Drizzle Kit config (requires `DATABASE_URL`, automatically provided by Replit)
 - Exports: `.` (pool, db, schema), `./schema` (schema only)
 
