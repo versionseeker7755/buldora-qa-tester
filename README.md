@@ -21,7 +21,7 @@ An agentic QA dashboard for [buldorainvest.com](https://buldorainvest.com). It r
 
 ## Stack
 
-pnpm workspace monorepo in TypeScript: React and Vite dashboard (`artifacts/test-dashboard`), Express 5 API (`artifacts/api-server`), PostgreSQL with Drizzle ORM (`lib/db`), Playwright with Chromium and Xvfb, and the Anthropic API for the AI explorer.
+pnpm workspace monorepo in TypeScript: React and Vite dashboard (`artifacts/test-dashboard`), Express 5 API (`artifacts/api-server`), PostgreSQL with Drizzle ORM (`lib/db`), Playwright with Chromium and Xvfb, and the Anthropic API for the AI explorer. `artifacts/mockup-sandbox` is Replit's Canvas design-preview scaffold and isn't part of the app.
 
 ## Secrets
 
@@ -30,6 +30,10 @@ pnpm workspace monorepo in TypeScript: React and Vite dashboard (`artifacts/test
 | `DATABASE_URL` | PostgreSQL (provided by Replit) |
 | `DASHBOARD_KEY` | Unlocking write actions |
 | `AI_INTEGRATIONS_ANTHROPIC_BASE_URL`, `AI_INTEGRATIONS_ANTHROPIC_API_KEY` | AI explorer (provided by Replit's Anthropic integration) |
+
+## Deployment note
+
+Runs happen in the background after the API answers. On Replit, publish as a **Reserved VM**: Autoscale only gives the app CPU while it is handling a request, so long browser runs stall between dashboard polls.
 
 ## Commands
 
