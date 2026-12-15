@@ -11,6 +11,8 @@ import type { ChildProcess } from "child_process";
 import type { Browser } from "playwright";
 import pino from "pino";
 import { launchBrowser, stopXvfb } from "./browser-launch";
+import { executeSteps } from "./execute-steps";
+import { isRunTimedOut, runKey } from "./run-coordinator";
 
 const logger = pino({ name: "intelligence-runner" });
 const BASE = "https://buldorainvest.com";
@@ -32,8 +34,37 @@ type AIDecision = {
   assertion: string;
   reasoning: string;
   checkType: "navigation" | "element" | "interaction" | "form" | "http";
-  playwrightCode: string;
+  steps: string[];
 };
+
+/* The AI no longer writes JavaScript. It returns steps in the same plain command
+   language the Playwright runner uses, and executeSteps() carries them out, only
+   on buldorainvest.com. Nothing the model writes is executed as code. */
+const STEP_PREFIXES = [
+  "navigate to ", "go to ", "click ", "type ", "wait for ", "assert visible ",
+  "assert text ", "assert title contains ", "assert url contains ", "screenshot", "wait ",
+];
+const MAX_STEPS = 15;
+
+function validateDecision(raw: any): AIDecision {
+  if (!raw || typeof raw !== "object") throw new Error("AI response is not an object");
+  const target = String(raw.target ?? "");
+  if (!target.startsWith("/")) throw new Error("target must be a path starting with /");
+  if (!Array.isArray(raw.steps) || raw.steps.length === 0) throw new Error("steps must be a non-empty array");
+  const steps = raw.steps
+    .slice(0, MAX_STEPS)
+    .map((step: unknown) => String(step).trim().slice(0, 300))
+    .filter((step: string) => STEP_PREFIXES.some((p) => step.toLowerCase().startsWith(p)));
+  if (steps.length === 0) throw new Error("no recognised steps");
+  return {
+    target,
+    testName: String(raw.testName ?? "AI test").slice(0, 200),
+    assertion: String(raw.assertion ?? "").slice(0, 500),
+    reasoning: String(raw.reasoning ?? "").slice(0, 500),
+    checkType: ["navigation", "element", "interaction", "form", "http"].includes(raw.checkType) ? raw.checkType : "navigation",
+    steps,
+  };
+}
 
 type MemorySnapshot = {
   paths: { path: string; timesVisited: number; timesFailed: number; lastTested: string | null }[];
@@ -111,31 +142,37 @@ Return ONLY valid JSON (no markdown, no explanation), with this exact structure:
   "assertion": "Human-readable: what you expect to be true",
   "reasoning": "1-2 sentences: why this test is valuable right now",
   "checkType": "navigation",
-  "playwrightCode": "// JS code using page (Playwright) and BASE (='https://buldorainvest.com')\\nawait page.goto(BASE + '/');\\nconst title = await page.title();\\nreturn { ok: title.length > 0, logs: 'Title: ' + title };"
+  "steps": ["navigate to /path-to-test", "assert visible h1", "assert title contains Buldora"]
 }
 
-Rules for playwrightCode:
-- Variables available: page (Playwright Page), BASE (string = '${BASE}')
-- MUST end with: return { ok: boolean, logs: string }
-- Use page.goto(), page.locator(), page.title(), page.textContent(), page.isVisible()
-- For HTTP status: const resp = await page.goto(BASE + target); return { ok: resp.status() < 400, logs: 'HTTP ' + resp.status() }
-- Keep under 15 lines
-- No external imports, no require()
-- Wrap risky code in try/catch: return { ok: false, logs: err.message }`;
+Rules for steps (a list of plain commands, one action each, at most ${MAX_STEPS}):
+- navigate to <path>          (paths only, for example /pt/properties; only ${BASE} is reachable)
+- click <css selector>
+- type <text> in <css selector>
+- wait for <css selector>
+- assert visible <css selector>
+- assert text <css selector> contains <text>
+- assert title contains <text>
+- assert url contains <text>
+- screenshot
+- wait <milliseconds>         (up to 30000)
+- The first step must be "navigate to" the target path.
+- A test fails when an assertion fails or an element isn't found.
+- Never submit forms, sign up, log in, or create, change or delete anything on the site. Reading and navigating only.`;
 
   let retries = 0;
   while (retries < 3) {
     try {
       const msg = await anthropic.messages.create({
         model: "claude-haiku-4-5",
-        max_tokens: 8192,
+        max_tokens: 1024,
         messages: [{ role: "user", content: prompt }],
       });
 
       const text = msg.content[0].type === "text" ? msg.content[0].text.trim() : "";
       // Strip any accidental markdown fences
       const clean = text.replace(/^```(?:json)?\n?/m, "").replace(/```$/m, "").trim();
-      const decision: AIDecision = JSON.parse(clean);
+      const decision = validateDecision(JSON.parse(clean));
       logger.info({ runId, iterationNum, target: decision.target, testName: decision.testName }, "AI decision made");
       return decision;
     } catch (err: any) {
@@ -203,7 +240,8 @@ export async function runIntelligenceLoop(runId: number, maxIterations: number) 
     .where(eq(intelligenceRunsTable.id, runId));
 
   try {
-    const launched = await launchBrowser(runId + 300, "intelligence-runner");
+    const key = runKey("ai", runId);
+    const launched = await launchBrowser(runId + 300, "intelligence-runner", key);
     xvfbProc = launched.xvfbProc;
     browser = launched.browser;
 
@@ -211,6 +249,7 @@ export async function runIntelligenceLoop(runId: number, maxIterations: number) 
     let failedCount = 0;
 
     for (let i = 1; i <= maxIterations; i++) {
+      if (isRunTimedOut(key)) break;
       if (handle.cancelled) {
         logger.info({ runId }, "Run cancelled by user");
         break;
@@ -243,7 +282,7 @@ export async function runIntelligenceLoop(runId: number, maxIterations: number) 
       if (browser && !browser.isConnected()) {
         logger.warn({ runId }, "Browser disconnected, re-launching");
         try { await browser.close(); } catch { }
-        const rel = await launchBrowser(runId + 300, "intelligence-runner-recovery");
+        const rel = await launchBrowser(runId + 300, "intelligence-runner-recovery", key);
         browser = rel.browser;
       }
 
@@ -271,9 +310,10 @@ export async function runIntelligenceLoop(runId: number, maxIterations: number) 
       const testStart = Date.now();
 
       try {
-        // Execute AI-generated Playwright code
-        const fn = new Function("page", "BASE", `return (async () => { ${decision.playwrightCode} })()`);
-        const result = await fn(page, BASE) as { ok: boolean; logs?: string };
+        // Carry out the AI's plain-text steps (no code execution). A failed
+        // assertion or missing element throws and is recorded below as a failure.
+        const execution = await executeSteps(page, decision.steps, BASE);
+        const result = { ok: true, logs: execution.logs };
         currentUrl = page.url();
         const durationMs = Date.now() - testStart;
         const status = result.ok ? "passed" : "failed";
@@ -314,7 +354,7 @@ export async function runIntelligenceLoop(runId: number, maxIterations: number) 
           jsErrors: jsErrors.length > 0 ? (jsErrors as any) : null,
           consoleLogs: consoleLogs.length > 0 ? (consoleLogs as any) : null,
           aiReasoning: decision.reasoning,
-          aiCode: decision.playwrightCode,
+          aiCode: decision.steps.join("\n"),
           completedAt: new Date(),
         });
 
@@ -356,7 +396,7 @@ export async function runIntelligenceLoop(runId: number, maxIterations: number) 
           jsErrors: jsErrors.length > 0 ? (jsErrors as any) : null,
           consoleLogs: consoleLogs.length > 0 ? (consoleLogs as any) : null,
           aiReasoning: decision.reasoning,
-          aiCode: decision.playwrightCode,
+          aiCode: decision.steps.join("\n"),
           completedAt: new Date(),
         });
 
@@ -391,6 +431,7 @@ Be concise and technical. Mention specific patterns or failures if notable.`;
       if (msg.content[0].type === "text") summary = msg.content[0].text.trim();
     } catch { /* use default summary */ }
 
+    if (isRunTimedOut(key)) return; // the timeout handler already recorded the outcome
     const finalStatus = handle.cancelled ? "cancelled" : "completed";
     await db
       .update(intelligenceRunsTable)
@@ -409,10 +450,12 @@ Be concise and technical. Mention specific patterns or failures if notable.`;
 
   } catch (err: any) {
     logger.error({ runId, err: err?.message }, "Intelligence runner fatal error");
-    await db
-      .update(intelligenceRunsTable)
-      .set({ status: "error", completedAt: new Date() })
-      .where(eq(intelligenceRunsTable.id, runId));
+    if (!isRunTimedOut(runKey("ai", runId))) {
+      await db
+        .update(intelligenceRunsTable)
+        .set({ status: "error", summary: `Run failed: ${err?.message ?? "unknown error"}`, completedAt: new Date() })
+        .where(eq(intelligenceRunsTable.id, runId));
+    }
   } finally {
     activeRuns.delete(runId);
     if (browser) { try { await browser.close(); } catch { } }

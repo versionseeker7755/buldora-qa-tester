@@ -3,33 +3,51 @@ import { db } from "@workspace/db";
 import { stressRunsTable, testSuitesTable } from "@workspace/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { executeStressRun } from "../lib/stress-runner";
+import { requireKey } from "../middlewares/require-key";
+import { isAllowedTarget, ALLOWED_SITE_ORIGIN } from "../lib/allowed-target";
+import { tryAcquireRunSlot, releaseRunSlot, scheduleRun, runKey } from "../lib/run-coordinator";
+import { markStressRunEnded } from "../lib/run-status";
+
+const MAX_CONCURRENCY = 20;
 
 const router: IRouter = Router();
 
-router.post("/test-suites/:id/stress", async (req, res) => {
-  const id = parseInt(req.params.id);
+router.post("/test-suites/:id/stress", requireKey, async (req, res) => {
+  const id = parseInt(String(req.params.id));
   if (isNaN(id)) return res.status(400).json({ error: "Invalid id" });
 
   const [suite] = await db.select().from(testSuitesTable).where(eq(testSuitesTable.id, id));
   if (!suite) return res.status(404).json({ error: "Suite not found" });
+  if (!isAllowedTarget(suite.targetUrl)) {
+    return res.status(400).json({ error: `Target URL must be on ${ALLOWED_SITE_ORIGIN}` });
+  }
 
-  const concurrency = parseInt(req.body?.concurrency ?? "20");
+  const requested = parseInt(String(req.body?.concurrency ?? "20"), 10);
+  const concurrency = Math.min(Math.max(isNaN(requested) ? 20 : requested, 1), MAX_CONCURRENCY);
 
-  const [run] = await db.insert(stressRunsTable).values({
-    suiteId: id,
-    suiteName: suite.name,
-    targetUrl: suite.targetUrl,
-    concurrency: isNaN(concurrency) ? 20 : concurrency,
-    status: "pending",
-  }).returning();
+  if (!tryAcquireRunSlot()) return res.status(409).json({ error: "A run is already in progress" });
 
-  setImmediate(() => {
-    executeStressRun(run.id).catch((err) => {
-      req.log?.error({ err, stressRunId: run.id }, "Stress run failed in background");
-    });
-  });
+  try {
+    const [run] = await db.insert(stressRunsTable).values({
+      suiteId: id,
+      suiteName: suite.name,
+      targetUrl: suite.targetUrl,
+      concurrency,
+      status: "pending",
+    }).returning();
 
-  res.status(202).json(run);
+    scheduleRun(
+      runKey("stress", run.id),
+      () => executeStressRun(run.id),
+      () => markStressRunEnded(run.id),
+      () => markStressRunEnded(run.id),
+    );
+
+    return res.status(202).json(run);
+  } catch (err) {
+    releaseRunSlot();
+    throw err;
+  }
 });
 
 router.get("/stress-runs", async (req, res) => {

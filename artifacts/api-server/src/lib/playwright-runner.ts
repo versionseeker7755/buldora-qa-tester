@@ -10,12 +10,13 @@ import { logger } from "./logger";
 import { launchBrowser, stopXvfb } from "./browser-launch";
 import { executeSteps } from "./execute-steps";
 import { isAllowedTarget } from "./allowed-target";
-import { isRunTimedOut } from "./run-coordinator";
+import { isRunTimedOut, runKey } from "./run-coordinator";
 import type { Browser } from "playwright";
 import type { ChildProcess } from "node:child_process";
 
 export async function executeTestRun(runId: number, suiteId: number): Promise<void> {
   const startTime = Date.now();
+  const key = runKey("test", runId);
 
   await db.update(testRunsTable).set({
     status: "running",
@@ -30,9 +31,9 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
   const [suite] = await db.select().from(testSuitesTable).where(eq(testSuitesTable.id, suiteId));
   const targetUrl = suite?.targetUrl ?? "";
   if (!isAllowedTarget(targetUrl)) {
+    logger.warn({ runId, targetUrl }, "Blocked run: target must be on https://buldorainvest.com");
     await db.update(testRunsTable).set({
       status: "error",
-      errorMessage: "Target must use https://buldorainvest.com",
       completedAt: new Date(),
     }).where(eq(testRunsTable.id, runId));
     return;
@@ -47,7 +48,7 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
   const displayNum = 99 + (runId % 100);
 
   try {
-    const launched = await launchBrowser(displayNum, `run-${runId}`, runId);
+    const launched = await launchBrowser(displayNum, `run-${runId}`, key);
     browser = launched.browser;
     xvfbProc = launched.xvfbProc;
     logger.info({ runId, headless: launched.headless }, "Browser launched");
@@ -62,7 +63,7 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
     });
 
     for (const testCase of testCases) {
-      if (isRunTimedOut(runId)) break;
+      if (isRunTimedOut(key)) break;
       const caseStart = Date.now();
       let status: "passed" | "failed" | "error" | "skipped" = "passed";
       let errorMessage: string | null = null;
@@ -126,7 +127,7 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
         "Test case result saved to DB"
       );
 
-      if (isRunTimedOut(runId)) break;
+      if (isRunTimedOut(key)) break;
       await db.insert(testCaseResultsTable).values({
         runId,
         testCaseId: testCase.id,
@@ -146,9 +147,8 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
     await context.close();
   } catch (err: any) {
     logger.error({ runId, err: err?.message }, "Test run fatal error");
-    if (!isRunTimedOut(runId)) await db.update(testRunsTable).set({
+    if (!isRunTimedOut(key)) await db.update(testRunsTable).set({
       status: "error",
-      errorMessage: err?.message ?? String(err),
       completedAt: new Date(),
       durationMs: Date.now() - startTime,
       passedCount,
@@ -164,7 +164,7 @@ export async function executeTestRun(runId: number, suiteId: number): Promise<vo
     }
   }
 
-  if (isRunTimedOut(runId)) return;
+  if (isRunTimedOut(key)) return;
   const finalStatus = failedCount === 0 ? "passed" : "failed";
   await db.update(testRunsTable).set({
     status: finalStatus,

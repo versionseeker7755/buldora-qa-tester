@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import pino from "pino";
 import { mkdirSync } from "fs";
 import { launchBrowser, stopXvfb } from "./browser-launch";
+import { runKey } from "./run-coordinator";
 
 const SCREENSHOT_DIR = "/tmp/deterministic-screenshots";
 mkdirSync(SCREENSHOT_DIR, { recursive: true });
@@ -393,7 +394,7 @@ export async function runCypressTests(runId: number, category: string): Promise<
   let failedCount = 0;
 
   try {
-    const launched = await launchBrowser(runId + 200, "cypress-runner");
+    const launched = await launchBrowser(runId + 200, "cypress-runner", runKey("deterministic", runId));
     xvfbProc = launched.xvfbProc;
     browser = launched.browser;
 
@@ -404,7 +405,7 @@ export async function runCypressTests(runId: number, category: string): Promise<
       if (!browser.isConnected()) {
         logger.warn({ runId }, "Browser disconnected — re-launching for next test");
         try { await browser.close(); } catch { /* already dead */ }
-        const relaunched = await launchBrowser(runId + 200, "cypress-runner-recovery");
+        const relaunched = await launchBrowser(runId + 200, "cypress-runner-recovery", runKey("deterministic", runId));
         browser = relaunched.browser;
       }
 

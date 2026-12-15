@@ -8,6 +8,7 @@ import { Play, Plus, Trash2, Globe, FileCode, Zap } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { motion } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
+import { isUnlocked } from "@/lib/dashboard-key";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -124,7 +125,7 @@ export default function Suites() {
                         size="icon"
                         className="opacity-0 group-hover:opacity-100 transition-opacity"
                         onClick={(e) => handleDelete(e, suite.id)}
-                        disabled={deleteSuite.isPending}
+                        disabled={!isUnlocked() || deleteSuite.isPending}
                       >
                         <Trash2 className="w-4 h-4 text-destructive" />
                       </Button>
@@ -132,7 +133,7 @@ export default function Suites() {
                       <Button
                         variant="outline"
                         onClick={(e) => handleStressTest(e, suite.id, 20)}
-                        disabled={stressPending[suite.id]}
+                        disabled={!isUnlocked() || stressPending[suite.id]}
                         className="border-yellow-500/40 text-yellow-400 hover:bg-yellow-500/10 hover:border-yellow-500/70"
                         title="Launch 20 concurrent users against target URL simultaneously"
                       >
@@ -142,7 +143,7 @@ export default function Suites() {
 
                       <Button 
                         onClick={(e) => handleRun(e, suite.id)}
-                        disabled={triggerRun.isPending}
+                        disabled={!isUnlocked() || triggerRun.isPending}
                         className="bg-primary/20 text-primary hover:bg-primary/30"
                       >
                         <Play className="w-4 h-4 mr-2" /> 

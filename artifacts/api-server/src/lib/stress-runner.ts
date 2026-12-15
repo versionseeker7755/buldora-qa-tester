@@ -3,6 +3,10 @@ import { stressRunsTable } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
 import { logger } from "./logger";
 import { launchBrowser, stopXvfb } from "./browser-launch";
+import { isAllowedTarget } from "./allowed-target";
+import { isRunTimedOut, runKey } from "./run-coordinator";
+
+const MAX_CONCURRENCY = 20;
 
 type ContextResult = {
   contextId: number;
@@ -16,8 +20,14 @@ export async function executeStressRun(stressRunId: number): Promise<void> {
   const [stressRun] = await db.select().from(stressRunsTable).where(eq(stressRunsTable.id, stressRunId));
   if (!stressRun) return;
 
-  const { targetUrl, concurrency } = stressRun;
-  const startTime = Date.now();
+  const { targetUrl } = stressRun;
+  const concurrency = Math.min(Math.max(stressRun.concurrency, 1), MAX_CONCURRENCY);
+  const key = runKey("stress", stressRunId);
+  if (!isAllowedTarget(targetUrl)) {
+    logger.warn({ stressRunId, targetUrl }, "Blocked stress run: target must be on https://buldorainvest.com");
+    await db.update(stressRunsTable).set({ status: "error", completedAt: new Date() }).where(eq(stressRunsTable.id, stressRunId));
+    return;
+  }
 
   await db.update(stressRunsTable).set({
     status: "running",
@@ -25,14 +35,14 @@ export async function executeStressRun(stressRunId: number): Promise<void> {
   }).where(eq(stressRunsTable.id, stressRunId));
 
   const displayNum = 150 + (stressRunId % 50);
-  const { browser, xvfbProc, headless } = await launchBrowser(displayNum, `stress-${stressRunId}`);
+  const { browser, xvfbProc, headless } = await launchBrowser(displayNum, `stress-${stressRunId}`, key);
   logger.info({ stressRunId, headless, concurrency, targetUrl }, "Browser launched for stress run");
 
   try {
     logger.info({ stressRunId, concurrency, targetUrl }, "Launching concurrent browser contexts");
 
     // Spin up all contexts in parallel — simulates concurrent users
-    const tasks: Promise<ContextResult>[] = Array.from({ length: concurrency }, async (_, i) => {
+    const tasks: Promise<ContextResult>[] = Array.from({ length: concurrency }, async (_, i): Promise<ContextResult> => {
       const context = await browser!.newContext({ ignoreHTTPSErrors: true });
       const page = await context.newPage();
       const t0 = Date.now();
@@ -56,6 +66,7 @@ export async function executeStressRun(stressRunId: number): Promise<void> {
     });
 
     const results = await Promise.all(tasks);
+    if (isRunTimedOut(key)) return; // the timeout handler already recorded the outcome
 
     const successful = results.filter((r) => r.status === "ok");
     const failed = results.filter((r) => r.status === "failed");

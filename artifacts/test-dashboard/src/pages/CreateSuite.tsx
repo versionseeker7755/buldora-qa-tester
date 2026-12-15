@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Plus, Trash2, ArrowLeft, GripVertical } from "lucide-react";
 import type { CreateTestSuiteRequest } from "@workspace/api-client-react";
+import { isUnlocked } from "@/lib/dashboard-key";
 
 export default function CreateSuite() {
   const createSuite = useCreateSuite();
@@ -148,7 +149,7 @@ export default function CreateSuite() {
             type="submit" 
             size="lg" 
             variant="gradient"
-            disabled={createSuite.isPending}
+            disabled={!isUnlocked() || createSuite.isPending}
           >
             {createSuite.isPending ? "Creating..." : "Save Test Suite"}
           </Button>

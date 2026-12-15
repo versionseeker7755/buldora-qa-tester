@@ -9,6 +9,7 @@ import {
   Search, Swords, Zap, Bug, Camera, Terminal, Activity, ScanSearch,
   ChevronRight, Info,
 } from "lucide-react";
+import { isUnlocked } from "@/lib/dashboard-key";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -89,7 +90,7 @@ function CategoryGroup({
                     size="sm"
                     variant="outline"
                     onClick={() => onRun(p.id)}
-                    disabled={isRunning}
+                    disabled={!isUnlocked() || isRunning}
                     className="shrink-0 self-start text-xs"
                   >
                     {isRunning ? (
