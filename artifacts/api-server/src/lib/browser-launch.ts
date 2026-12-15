@@ -47,6 +47,8 @@ export type LaunchResult = {
   headless: boolean;
 };
 
+const activeResources = new Map<number, { browser: Browser; xvfbProc: ChildProcess | null }>();
+
 /**
  * Launches Chromium with a two-stage strategy:
  *   1. Try Xvfb + system Chromium (headful, real browser experience)
@@ -54,7 +56,8 @@ export type LaunchResult = {
  */
 export async function launchBrowser(
   displayNum: number,
-  label: string
+  label: string,
+  runId?: number,
 ): Promise<LaunchResult> {
   const systemChromiumPath = resolveChromiumPath();
   const displayEnv = `:${displayNum}`;
@@ -73,6 +76,7 @@ export async function launchBrowser(
         env: { ...process.env, DISPLAY: displayEnv },
         timeout: 15000,
       });
+      if (runId !== undefined) activeResources.set(runId, { browser, xvfbProc });
       return { browser, xvfbProc, headless: false };
     } catch (err: any) {
       logger.warn({ label, err: err?.message }, "Headful launch failed, falling back to headless");
@@ -89,7 +93,20 @@ export async function launchBrowser(
     args: CHROME_ARGS,
     timeout: 15000,
   });
+  if (runId !== undefined) activeResources.set(runId, { browser, xvfbProc: null });
   return { browser, xvfbProc: null, headless: true };
 }
 
 export { stopXvfb };
+
+export async function closeRunBrowserResources(runId: number): Promise<void> {
+  const resources = activeResources.get(runId);
+  if (!resources) return;
+  activeResources.delete(runId);
+  try {
+    await resources.browser.close();
+  } catch {
+    // Browser may already be disconnected.
+  }
+  stopXvfb(resources.xvfbProc);
+}
