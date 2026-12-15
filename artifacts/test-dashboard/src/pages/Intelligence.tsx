@@ -22,8 +22,9 @@ import {
   type IntelligenceResult,
   type TestMemoryEntry,
 } from "@/hooks/use-intelligence";
+import { isUnlocked } from "@/lib/dashboard-key";
 
-const ITERATION_OPTIONS = [5, 10, 20, 30, 50];
+const ITERATION_OPTIONS = [5, 10, 20];
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 function StatusIcon({ status, size = "sm" }: { status: string; size?: "sm" | "lg" }) {
@@ -318,7 +319,7 @@ function RunDetailPanel({ runId }: { runId: number }) {
               variant="outline"
               className="border-red-800/50 text-red-400 hover:bg-red-950/30 text-xs shrink-0"
               onClick={() => cancel.mutate(data.id)}
-              disabled={cancel.isPending}
+              disabled={!isUnlocked() || cancel.isPending}
             >
               <StopCircle className="w-3.5 h-3.5 mr-1.5" />Stop
             </Button>
@@ -533,7 +534,7 @@ export default function Intelligence() {
               <Button
                 className="w-full"
                 onClick={handleStart}
-                disabled={trigger.isPending || !!liveRun}
+                disabled={!isUnlocked() || trigger.isPending || !!liveRun}
               >
                 {trigger.isPending ? (
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" />

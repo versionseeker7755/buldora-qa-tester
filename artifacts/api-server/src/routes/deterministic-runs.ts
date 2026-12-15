@@ -5,6 +5,9 @@ import { deterministicRunsTable, deterministicResultsTable } from "@workspace/db
 import { eq, desc } from "drizzle-orm";
 import { runJestTests } from "../lib/jest-runner";
 import { runCypressTests } from "../lib/cypress-runner";
+import { requireKey } from "../middlewares/require-key";
+import { tryAcquireRunSlot, releaseRunSlot, scheduleRun, runKey } from "../lib/run-coordinator";
+import { markDeterministicRunEnded } from "../lib/run-status";
 
 const SCREENSHOT_DIR = "/tmp/deterministic-screenshots";
 
@@ -70,7 +73,7 @@ router.get("/deterministic-screenshots/:filename", (req, res) => {
   createReadStream(filePath).pipe(res);
 });
 
-router.post("/deterministic-runs", async (req, res) => {
+router.post("/deterministic-runs", requireKey, async (req, res) => {
   const { runnerType, category } = req.body ?? {};
 
   if (!runnerType || !category) {
@@ -86,26 +89,28 @@ router.post("/deterministic-runs", async (req, res) => {
 
   const label = SUITE_LABELS[runnerType]?.[category] ?? category;
 
-  const [run] = await db.insert(deterministicRunsTable).values({
-    runnerType,
-    category,
-    label,
-    status: "pending",
-  }).returning();
+  if (!tryAcquireRunSlot()) return res.status(409).json({ error: "A run is already in progress" });
 
-  setImmediate(() => {
-    if (runnerType === "jest") {
-      runJestTests(run.id, category).catch((err) => {
-        req.log?.error({ err, runId: run.id }, "Jest run failed in background");
-      });
-    } else {
-      runCypressTests(run.id, category).catch((err) => {
-        req.log?.error({ err, runId: run.id }, "Cypress run failed in background");
-      });
-    }
-  });
+  try {
+    const [run] = await db.insert(deterministicRunsTable).values({
+      runnerType,
+      category,
+      label,
+      status: "pending",
+    }).returning();
 
-  res.status(202).json({ runId: run.id, runnerType, category, label });
+    scheduleRun(
+      runKey("deterministic", run.id),
+      () => (runnerType === "jest" ? runJestTests(run.id, category) : runCypressTests(run.id, category)),
+      () => markDeterministicRunEnded(run.id),
+      () => markDeterministicRunEnded(run.id),
+    );
+
+    return res.status(202).json({ runId: run.id, runnerType, category, label });
+  } catch (err) {
+    releaseRunSlot();
+    throw err;
+  }
 });
 
 export default router;

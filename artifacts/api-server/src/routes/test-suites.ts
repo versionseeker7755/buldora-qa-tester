@@ -8,6 +8,10 @@ import {
 } from "@workspace/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { executeTestRun } from "../lib/playwright-runner";
+import { requireKey } from "../middlewares/require-key";
+import { isAllowedTarget, ALLOWED_SITE_ORIGIN } from "../lib/allowed-target";
+import { tryAcquireRunSlot, releaseRunSlot, scheduleRun, runKey } from "../lib/run-coordinator";
+import { markTestRunEnded } from "../lib/run-status";
 import { z } from "zod";
 
 const router: IRouter = Router();
@@ -45,9 +49,12 @@ const createSuiteSchema = z.object({
   })),
 });
 
-router.post("/test-suites", async (req, res) => {
+router.post("/test-suites", requireKey, async (req, res) => {
   const parsed = createSuiteSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid request", details: parsed.error.issues });
+  if (!isAllowedTarget(parsed.data.targetUrl)) {
+    return res.status(400).json({ error: `Target URL must be on ${ALLOWED_SITE_ORIGIN}` });
+  }
 
   const { testCases, ...suiteData } = parsed.data;
 
@@ -66,39 +73,48 @@ router.post("/test-suites", async (req, res) => {
   res.status(201).json({ ...suite, testCases: cases });
 });
 
-router.delete("/test-suites/:id", async (req, res) => {
-  const id = parseInt(req.params.id);
+router.delete("/test-suites/:id", requireKey, async (req, res) => {
+  const id = parseInt(String(req.params.id));
   if (isNaN(id)) return res.status(400).json({ error: "Invalid id" });
 
   await db.delete(testSuitesTable).where(eq(testSuitesTable.id, id));
   res.status(204).end();
 });
 
-router.post("/test-suites/:id/run", async (req, res) => {
-  const id = parseInt(req.params.id);
+router.post("/test-suites/:id/run", requireKey, async (req, res) => {
+  const id = parseInt(String(req.params.id));
   if (isNaN(id)) return res.status(400).json({ error: "Invalid id" });
 
   const [suite] = await db.select().from(testSuitesTable).where(eq(testSuitesTable.id, id));
   if (!suite) return res.status(404).json({ error: "Not found" });
+  if (!isAllowedTarget(suite.targetUrl)) {
+    return res.status(400).json({ error: `Target URL must be on ${ALLOWED_SITE_ORIGIN}` });
+  }
 
-  const cases = await db.select().from(testCasesTable).where(eq(testCasesTable.suiteId, id));
+  if (!tryAcquireRunSlot()) return res.status(409).json({ error: "A run is already in progress" });
 
-  const [run] = await db.insert(testRunsTable).values({
-    suiteId: id,
-    status: "pending",
-    totalCount: cases.length,
-  }).returning();
+  try {
+    const cases = await db.select().from(testCasesTable).where(eq(testCasesTable.suiteId, id));
 
-  const suiteName = suite.name;
-  const runWithSuite = { ...run, suiteName };
+    const [run] = await db.insert(testRunsTable).values({
+      suiteId: id,
+      suiteName: suite.name,
+      status: "pending",
+      totalCount: cases.length,
+    }).returning();
 
-  setImmediate(() => {
-    executeTestRun(run.id, id).catch((err) => {
-      req.log?.error({ err, runId: run.id }, "Test run failed in background");
-    });
-  });
+    scheduleRun(
+      runKey("test", run.id),
+      () => executeTestRun(run.id, id),
+      () => markTestRunEnded(run.id),
+      () => markTestRunEnded(run.id),
+    );
 
-  res.status(202).json(runWithSuite);
+    return res.status(202).json({ ...run, suiteName: suite.name });
+  } catch (err) {
+    releaseRunSlot();
+    throw err;
+  }
 });
 
 export default router;

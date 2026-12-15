@@ -17,6 +17,7 @@ import {
   useTriggerDeterministicRun,
   type DeterministicRun,
 } from "@/hooks/use-deterministic";
+import { isUnlocked } from "@/lib/dashboard-key";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -419,7 +420,7 @@ function CategoryCard({
           <Button
             size="sm"
             onClick={handleRun}
-            disabled={isTriggering}
+            disabled={!isUnlocked() || isTriggering}
             className="shrink-0 h-8 text-xs gap-1.5"
           >
             {isTriggering ? (
