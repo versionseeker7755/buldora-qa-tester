@@ -433,7 +433,7 @@ export default function Intelligence() {
           <h1 className="text-2xl font-display font-bold">Test Intelligence</h1>
         </div>
         <p className="text-sm text-muted-foreground">
-          AI explores buldorainvest.com autonomously — decides what to test, generates Playwright code, learns from failures, and avoids repeating known paths.
+          AI explores buldorainvest.com on its own: it decides what to test next, writes the test as plain steps that Playwright carries out, learns from failures and avoids repeating paths it already covered.
         </p>
       </div>
 
@@ -524,7 +524,7 @@ export default function Intelligence() {
                 </div>
                 <div className="flex items-start gap-1.5">
                   <Code2 className="w-3 h-3 text-blue-400 mt-0.5 shrink-0" />
-                  <span>Generates Playwright code to run the test</span>
+                  <span>Writes plain test steps; Playwright runs them (no AI-written code is executed)</span>
                 </div>
                 <div className="flex items-start gap-1.5">
                   <Target className="w-3 h-3 text-green-400 mt-0.5 shrink-0" />
