@@ -30,7 +30,9 @@ export default function RunsList() {
           <p className="text-muted-foreground mt-2">Trigger a suite to see results here.</p>
         </Card>
       ) : (
-        <div className="bg-card rounded-2xl border border-border overflow-hidden shadow-xl shadow-black/10">
+        <div className="bg-card rounded-2xl border border-border overflow-x-auto shadow-xl shadow-black/10">
+          {/* min width keeps the columns readable on phones; the table scrolls sideways instead */}
+          <div className="min-w-[640px]">
           <div className="grid grid-cols-12 gap-4 p-4 border-b border-border bg-secondary/30 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
             <div className="col-span-1 text-center">ID</div>
             <div className="col-span-4">Suite Name</div>
@@ -74,6 +76,7 @@ export default function RunsList() {
                 </motion.div>
               </Link>
             ))}
+          </div>
           </div>
         </div>
       )}

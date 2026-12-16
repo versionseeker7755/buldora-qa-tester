@@ -19,9 +19,11 @@ export default function Dashboard() {
   }
 
   const completedRuns = runs?.filter(r => r.status === "passed" || r.status === "failed") || [];
-  const passRate = completedRuns.length > 0 
-    ? Math.round((completedRuns.filter(r => r.status === "passed").length / completedRuns.length) * 100) 
-    : 0;
+  const passedRuns = completedRuns.filter(r => r.status === "passed").length;
+  // Share of individual checks that passed across the recent runs; a run fails if any one check fails.
+  const checksPassed = completedRuns.reduce((n, r) => n + (r.passedCount ?? 0), 0);
+  const checksTotal = completedRuns.reduce((n, r) => n + (r.passedCount ?? 0) + (r.failedCount ?? 0), 0);
+  const checkRate = checksTotal > 0 ? Math.round((checksPassed / checksTotal) * 100) : 0;
 
   // Mock chart data based on runs
   const chartData = [...(runs || [])].reverse().map((run, i) => ({
@@ -31,9 +33,9 @@ export default function Dashboard() {
   }));
 
   const stats = [
-    { label: "Total Suites", value: suites?.length || 0, icon: Beaker, color: "text-primary" },
-    { label: "Recent Runs", value: runs?.length || 0, icon: History, color: "text-accent" },
-    { label: "Pass Rate", value: `${passRate}%`, icon: TrendingUp, color: passRate > 80 ? "text-success" : "text-warning" },
+    { label: "Test Suites", value: suites?.length || 0, icon: Beaker, color: "text-primary" },
+    { label: "Runs passed (last 10)", value: `${passedRuns}/${completedRuns.length}`, icon: History, color: "text-accent" },
+    { label: "Checks passed (last 10 runs)", value: checksTotal > 0 ? `${checkRate}%` : "—", icon: TrendingUp, color: checkRate > 80 ? "text-success" : "text-warning" },
   ];
 
   return (
@@ -45,7 +47,7 @@ export default function Dashboard() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-display font-bold">Dashboard</h1>
-          <p className="text-muted-foreground mt-1">Overview of your automated testing operations.</p>
+          <p className="text-muted-foreground mt-1">Recent runs against buldorainvest.com. A failed run means a check found a problem on the site.</p>
         </div>
         <Link href="/suites" className="inline-block">
           <Button variant="gradient">Create New Suite</Button>
